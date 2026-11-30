@@ -84,6 +84,9 @@ namespace Ale.VnFramework
             base.OnDestroy();
             if (!isSingletonInstance) return;
 
+            // 暂停中被销毁：放开暂停。VnTween 的暂停是静态的，不放开的话之后所有演出补间都停着。
+            if (_isPaused) Resume();
+
             // 注销Lua函数。必须与 Awake 的注册配对：Lua 环境是静态的，注册项会强引用 this，
             // 而 Dialogue System 的 RegisterFunction 不是覆盖语义——同名函数再次注册时它只打一条
             // 「已注册」日志并**保留旧绑定**。不注销的话，下一个 VnStoryManager 注册会被忽略，
@@ -810,9 +813,101 @@ namespace Ale.VnFramework
         /// </summary>
         private void SetUiRaycasterEnabled(bool enable)
         {
+            // 暂停中射线投射器由 Pause 关着：只记下想要的状态，Resume 时再生效
+            if (_isPaused)
+            {
+                _uiRaycasterEnabledBeforePause = enable;
+                return;
+            }
+
             if (!uiCanvas) return;
             var raycaster = uiCanvas.GetComponent<GraphicRaycaster>();
             if (raycaster) raycaster.enabled = enable;
+        }
+        #endregion
+
+        #region 全局暂停
+        // 剧情演出的全局暂停。宿主在游戏暂停时调用，也可以按需单独用；与 Time.timeScale 无关。
+        private bool _isPaused;
+        // 暂停时由本类停下的 Dialogue System。它早已被别处暂停的话本类不碰，继续时也不放开。
+        private bool _pausedDialogueSystem;
+        // 暂停时停下的语音 Key，继续时逐个接着放。
+        private readonly List<string> _pausedVoiceKeys = new List<string>();
+        // 暂停前对话画布射线投射器的开关。
+        private bool _uiRaycasterEnabledBeforePause;
+
+        /// <summary>剧情演出是否在暂停中（<see cref="Pause"/>）。</summary>
+        public bool IsPaused => _isPaused;
+
+        /// <summary>
+        /// 暂停剧情演出（全局）。重复调用无副作用，与 <c>Time.timeScale</c> 无关。停住的是：
+        /// <list type="bullet">
+        ///   <item>Dialogue System（<c>DialogueManager.Pause</c>）：打字机、字幕计时、序列器延时与语音等待。</item>
+        ///   <item>自动播放与快进（<see cref="VnPlaybackController.SetStoryPaused"/>）：先收回快进，再停自动推进。</item>
+        ///   <item>演出补间（<see cref="VnTween"/>：角色移动、淡入淡出、延时出场等）、背景交叉淡，以及不随时间缩放的黑幕转场；
+        ///         暂停中新起的也先停着。黑幕转场等待资源的超时不计暂停的时长。</item>
+        ///   <item>本行正在播的语音（音频后端实现了 <see cref="IVnAudioPauseControl"/> 时）。背景音乐、环境音与音效照放。</item>
+        ///   <item>对话画布的点击（关掉它的射线投射器）：继续、选项、播放按钮都点不到；
+        ///         自动、倍速、新对话停止、快进与隐藏 UI 的按钮操作也不响应。</item>
+        /// </list>
+        /// <para>不停的：角色动画（由动画后端驱动，游戏暂停时随时间缩放停住）、Dialogue System 场景切换管理器的动画。
+        /// 暂停中照样可以 <see cref="StopVnStory"/>，收场的补间会停着，等 <see cref="Resume"/> 后走完。</para>
+        /// </summary>
+        public void Pause()
+        {
+            if (_isPaused) return;
+
+            // 先收回快进：倍率回到常速、在途补间按常速重定时，再整体停住
+            var playback = Playback;
+            if (playback) playback.SetStoryPaused(true);
+
+            var raycaster = uiCanvas ? uiCanvas.GetComponent<GraphicRaycaster>() : null;
+            _uiRaycasterEnabledBeforePause = raycaster && raycaster.enabled;
+            if (raycaster) raycaster.enabled = false;
+
+            _isPaused = true;
+            VnTween.SetPaused(true);
+            if (_screenMaskTween.IsActive) _screenMaskTween.Pause();
+
+            if (DialogueManager.hasInstance && !DialogueTime.isPaused)
+            {
+                DialogueManager.Pause();
+                _pausedDialogueSystem = true;
+            }
+
+            _pausedVoiceKeys.Clear();
+            foreach (var kvp in _dicSfxFieldTitleToAudioKey)
+            {
+                if (kvp.Value.Category != EVnAudioCategory.Voice) continue;
+                VnStoryAudio.Pause(EVnAudioCategory.Voice, kvp.Value.Key);
+                _pausedVoiceKeys.Add(kvp.Value.Key);
+            }
+        }
+
+        /// <summary>从 <see cref="Pause"/> 停住的地方继续。重复调用无副作用。</summary>
+        public void Resume()
+        {
+            if (!_isPaused) return;
+            _isPaused = false;
+
+            foreach (var key in _pausedVoiceKeys)
+                VnStoryAudio.Resume(EVnAudioCategory.Voice, key);
+            _pausedVoiceKeys.Clear();
+
+            if (_pausedDialogueSystem)
+            {
+                _pausedDialogueSystem = false;
+                DialogueManager.Unpause();
+            }
+
+            if (_screenMaskTween.IsActive) _screenMaskTween.Resume();
+            VnTween.SetPaused(false);
+
+            SetUiRaycasterEnabled(_uiRaycasterEnabledBeforePause);
+
+            // 最后恢复自动推进：语音先接着放，自动播放才不会以为本行语音已经播完
+            var playback = Playback;
+            if (playback) playback.SetStoryPaused(false);
         }
         #endregion
 
@@ -1002,6 +1097,9 @@ namespace Ale.VnFramework
             InvokeScreenMaskCallback(onComplete, "黑幕");
         }
 
+        // 黑幕当前这一段补间。留着句柄是为了剧情演出暂停时停住它（Pause / Resume）。
+        private ToolkitTweenHandle _screenMaskTween;
+
         /// <summary>
         /// 把黑幕补间到目标不透明度，等它走完。
         /// </summary>
@@ -1017,9 +1115,11 @@ namespace Ale.VnFramework
             // 直接用 ToolkitTween 而不是 VnTween：黑幕是转场 chrome，不该跟着演出倍速走
             //（快进时把转场也压成 1/5 秒，画面只会在两次闪烁之间来回跳）。
             // unscaled：暂停菜单把 timeScale 压到 0 时，转场仍然要走得完。
+            // 剧情演出暂停（Pause）时黑幕也停住：留着句柄，暂停中起的这一段先停着。
             ToolkitTween.Kill(screenMaskCanvasGroup);
-            ToolkitTween.FadeCanvasGroup(screenMaskCanvasGroup, targetAlpha,
+            _screenMaskTween = ToolkitTween.FadeCanvasGroup(screenMaskCanvasGroup, targetAlpha,
                 Mathf.Max(0f, screenMaskFadeDuration), EToolkitEase.OutQuad, true, () => done = true);
+            if (_isPaused) _screenMaskTween.Pause();
 
             while (!done) yield return null;
 
@@ -1043,7 +1143,9 @@ namespace Ale.VnFramework
             float deadline = Time.unscaledTime + Mathf.Max(0f, screenMaskTimeout);
             while (!condition())
             {
-                if (Time.unscaledTime >= deadline)
+                // 剧情演出暂停（Pause）的这段不算进等待时间
+                if (_isPaused) deadline += Time.unscaledDeltaTime;
+                else if (Time.unscaledTime >= deadline)
                 {
                     Debug.LogWarning($"[VnStoryManager] {timeoutMessage}（已等 {screenMaskTimeout} 秒）", this);
                     yield break;
@@ -2387,7 +2489,8 @@ namespace Ale.VnFramework
                         yield return null;
                         // 乘演出倍率：背景交叉淡是手写插值而不是补间，走不了 VnTween 那条路。
                         // 好处是它天然支持中途变速——快进按下去的当帧就开始按新倍率推进，不像补间要杀掉重起。
-                        elapsed += Time.deltaTime * VnPlaybackRate.Playback;
+                        // 剧情演出暂停中（Pause）不推进。
+                        if (!_isPaused) elapsed += Time.deltaTime * VnPlaybackRate.Playback;
                     }
                     if (!srBackgroundCurrent || !srBackgroundLast) yield break;
                     // 动画结束后，设置新背景为不透明，隐藏旧背景

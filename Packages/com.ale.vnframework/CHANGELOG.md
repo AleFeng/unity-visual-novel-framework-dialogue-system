@@ -9,6 +9,30 @@
 > `PixelCrushers.DialogueSystem.VnStoryFramework` → `Ale.VnFramework`。脚本 `.meta` 的 GUID 全部保留，
 > 既有场景与预制体的组件引用不受影响。**升级前请先读下方「⚠ 前置条件」。**
 
+## [Unreleased]
+
+**剧情演出可以全局暂停。** 原先只能靠 `Time.timeScale = 0` 停住随时间缩放的补间：Dialogue System 按真实时间走，
+打字机与字幕计时照跑；黑幕转场不随时间缩放，暂停中照样走完、转场回调照样触发；语音照放。
+
+⚠️ 需要 `com.ale.toolkit` 带 `ToolkitTweenHandle.Pause()` / `Resume()` 的版本（toolkit 更新日志 `[Unreleased]`），旧版编译不过。
+
+### 新增
+
+- `VnStoryManager.Pause()` / `Resume()` / `IsPaused`：重复调用无副作用，与 `Time.timeScale` 无关。停住 Dialogue System
+  （`DialogueManager.Pause`，它早已被别处暂停的话不碰）、自动播放与快进（先收回快进）、`VnTween` 的全部演出补间与背景交叉淡
+  （暂停中新起的也先停着）、黑幕转场（等资源的超时不计暂停时长）、本行语音，以及对话画布的点击（关掉射线投射器）。
+  暂停中照样可以 `StopVnStory()`；管理器在暂停中被销毁时自动放开。
+- `VnPlaybackController.SetStoryPaused(bool)`：暂停中不自动推进，自动、倍速、新对话停止、快进的按钮操作不响应（`ApplySettings` 等不受影响）。
+- 可选音频能力 `IVnAudioPauseControl`（按 Key 暂停 / 继续）与 `VnStoryAudio.Pause` / `Resume` / `SupportsPauseControl`。
+  后端不实现时语音照放并告警一次。内置的 `FsVnAudioBackend` 经 `AudioManager.Pause(key)` / `UnPause(key)` 实现。
+
+### 变更
+
+- `VnTween` 的在途作业改用句柄暂停（`ToolkitTweenHandle.Pause`）实现全局暂停，句柄不变，调用方存着的句柄暂停中、继续后照样能 Kill。
+- 隐藏 UI 的点击捕获器：对话画布被宿主挂进别的画布（如 UI 管理器的某一层）时，建在它旁边（同一父节点、紧跟其后），
+  排序随那一层，不再是独立的覆盖画布——原先它会盖在宿主更上层的界面（如暂停菜单）上，隐藏 UI 时第一下点击被它吃掉。
+  对话画布是独立根画布时照旧。`VnUiHider` 销毁时一并销毁建在别处的捕获器。剧情演出暂停中不响应隐藏。
+
 ## [1.8.2] - 2026-11-26
 
 ### 修复

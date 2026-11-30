@@ -19,8 +19,11 @@ namespace Ale.VnFramework
     /// <c>SetPitch(key, pitch)</c>——这两个方法是随本次接入一并加到 Fs 的
     /// （<c>com.fs.gameframework</c> ≥ 0.9.4）。<b>Fs 版本过旧会编译不过</b>，
     /// 报 <c>AudioManager</c> 没有这两个方法，升级 Fs 即可。</para>
+    ///
+    /// <para>也实现了可选的 <see cref="IVnAudioPauseControl"/>（经 Fs <c>AudioManager</c> 的 <c>Pause(key)</c> /
+    /// <c>UnPause(key)</c>），剧情演出暂停时语音停在原处、继续时接着放。</para>
     /// </summary>
-    public sealed class FsVnAudioBackend : IVnAudioBackend, IVnAudioPlaybackInfo
+    public sealed class FsVnAudioBackend : IVnAudioBackend, IVnAudioPlaybackInfo, IVnAudioPauseControl
     {
         /// <summary>
         /// 启动时自动注册。与 Ale Toolkit 的 <c>AddressableAssetLoader</c> 是同一套做法：
@@ -86,6 +89,20 @@ namespace Ale.VnFramework
         {
             var manager = Manager;
             if (manager) manager.SetPitch(audioKey, rate);
+        }
+        #endregion
+
+        #region 可选能力：暂停
+        public void Pause(EVnAudioCategory category, string audioKey)
+        {
+            var manager = Manager;
+            if (manager) manager.Pause(audioKey);
+        }
+
+        public void Resume(EVnAudioCategory category, string audioKey)
+        {
+            var manager = Manager;
+            if (manager) manager.UnPause(audioKey);
         }
         #endregion
     }

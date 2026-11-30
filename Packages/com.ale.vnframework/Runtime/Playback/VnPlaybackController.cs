@@ -82,6 +82,7 @@ namespace Ale.VnFramework
         private Coroutine _advanceRoutine;
         private bool _isResponseMenuOpen;
         private bool _isUiHidden;
+        private bool _isStoryPaused;
         private bool _subscribed;
 
         /// <summary>自动播放开关。默认关闭。</summary>
@@ -222,13 +223,19 @@ namespace Ale.VnFramework
         #endregion
 
         #region 公开操作
+        // 剧情演出暂停中（VnStoryManager.Pause）这几个按钮操作都不响应；ApplySettings 等读档 / 设置界面的写入不受影响。
 
         /// <summary>切换自动播放。可直接接到 Button.OnClick。</summary>
-        public void ToggleAutoPlay() => AutoPlay = !_autoPlay;
+        public void ToggleAutoPlay()
+        {
+            if (_isStoryPaused) return;
+            AutoPlay = !_autoPlay;
+        }
 
         /// <summary>在 1x → 2x → 3x → 1x 之间循环。可直接接到 Button.OnClick。</summary>
         public void CycleSpeedTier()
         {
+            if (_isStoryPaused) return;
             switch (_speedTier)
             {
                 case EVnPlaybackSpeedTier.X1: SpeedTier = EVnPlaybackSpeedTier.X2; break;
@@ -238,7 +245,11 @@ namespace Ale.VnFramework
         }
 
         /// <summary>切换新对话停止。可直接接到 Button.OnClick。</summary>
-        public void ToggleStopOnUnread() => StopOnUnread = !_stopOnUnread;
+        public void ToggleStopOnUnread()
+        {
+            if (_isStoryPaused) return;
+            StopOnUnread = !_stopOnUnread;
+        }
 
         /// <summary>
         /// 进入快进（按下时调用）。从 <see cref="EVnFastForwardState.Suppressed"/> 进入是允许的——
@@ -246,6 +257,7 @@ namespace Ale.VnFramework
         /// </summary>
         public void BeginFastForward()
         {
+            if (_isStoryPaused) return;
             if (_fastForwardState == EVnFastForwardState.Active) return;
             SetFastForwardState(EVnFastForwardState.Active);
         }
@@ -332,6 +344,18 @@ namespace Ale.VnFramework
             if (_isUiHidden == hidden) return;
             _isUiHidden = hidden;
             if (hidden) ForceStopFastForward();
+            RefreshAdvanceWatcher();
+        }
+
+        /// <summary>
+        /// 由 <see cref="VnStoryManager.Pause"/> / <see cref="VnStoryManager.Resume"/> 告知剧情演出已暂停 / 继续。
+        /// 暂停时收回快进、停掉自动推进，暂停期间按钮操作（自动、倍速、新对话停止、快进）不响应；继续时按原状态恢复自动推进。
+        /// </summary>
+        public void SetStoryPaused(bool paused)
+        {
+            if (_isStoryPaused == paused) return;
+            if (paused) ForceStopFastForward();   // 先收回倍率再置标记：倍率变化要在补间暂停之前重定时
+            _isStoryPaused = paused;
             RefreshAdvanceWatcher();
         }
 
@@ -466,6 +490,7 @@ namespace Ale.VnFramework
             if (!ShouldWatch) return;
             if (_isResponseMenuOpen) return;
             if (_isUiHidden) return;
+            if (_isStoryPaused) return;
             if (!DialogueManager.isConversationActive) return;
 
             _advanceRoutine = StartCoroutine(CorAutoAdvance());

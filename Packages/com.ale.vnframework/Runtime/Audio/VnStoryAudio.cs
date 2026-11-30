@@ -40,6 +40,7 @@ namespace Ale.VnFramework
             // 告警去重标记同样要清：不清的话，上一次会话已经提醒过，这一次就再也不提醒了，
             // 而后端可能刚好在这一次换成了不支持查询的实现。
             _warnedNoPlaybackInfo = false;
+            _warnedNoPauseControl = false;
         }
 
         /// <summary>
@@ -119,6 +120,42 @@ namespace Ale.VnFramework
         {
             if (string.IsNullOrEmpty(audioKey)) return;
             if (Backend is IVnAudioPlaybackInfo info) info.SetPlaybackRate(category, audioKey, rate);
+        }
+        #endregion
+
+        #region 可选能力：暂停
+        private static bool _warnedNoPauseControl;
+
+        /// <summary>当前后端是否额外实现了 <see cref="IVnAudioPauseControl"/>。</summary>
+        public static bool SupportsPauseControl => Backend is IVnAudioPauseControl;
+
+        /// <summary>
+        /// 暂停该 Key 的播放（剧情演出暂停时用）。后端未实现 <see cref="IVnAudioPauseControl"/> 时为空操作并告警一次：
+        /// 声音照放，其余照常暂停。
+        /// </summary>
+        public static void Pause(EVnAudioCategory category, string audioKey)
+        {
+            if (string.IsNullOrEmpty(audioKey)) return;
+
+            if (Backend is IVnAudioPauseControl control)
+            {
+                control.Pause(category, audioKey);
+                return;
+            }
+
+            if (!_warnedNoPauseControl)
+            {
+                _warnedNoPauseControl = true;
+                Debug.LogWarning("[VnStoryAudio] 当前音频后端没有实现 IVnAudioPauseControl，" +
+                                 "剧情演出暂停时语音不会停。本提示只出现一次。");
+            }
+        }
+
+        /// <summary>从暂停处继续该 Key 的播放。后端未实现时为空操作（<see cref="Pause"/> 已提醒过）。</summary>
+        public static void Resume(EVnAudioCategory category, string audioKey)
+        {
+            if (string.IsNullOrEmpty(audioKey)) return;
+            if (Backend is IVnAudioPauseControl control) control.Resume(category, audioKey);
         }
         #endregion
     }

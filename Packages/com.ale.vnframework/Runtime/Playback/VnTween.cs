@@ -58,15 +58,23 @@ namespace Ale.VnFramework
             public EToolkitEase ease;
             public bool unscaled;
             public Action onComplete;           // 调用方原始回调（不含本类包装）
+            public float pausedAt;              // 暂停开始的时刻（同 startTime 的时基）；继续时把 startTime 顺延这段
             public bool dead;
         }
 
         private static readonly List<Entry> Entries = new List<Entry>();
 
+        // 全局暂停中（VnStoryManager.Pause）。在途作业与暂停中新起的作业都停着。
+        private static bool s_paused;
+
         // 关闭 Reload Domain 时静态表会跨播放会话存活，留着上一次运行的已销毁目标。
         // 与 VnStoryAudio.ResetStatics / VnConditionSources.ResetOnPlay 同一约定。
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() => Entries.Clear();
+        private static void ResetStatics()
+        {
+            Entries.Clear();
+            s_paused = false;
+        }
 
         private static float Rate => VnPlaybackRate.Playback;
 
@@ -116,7 +124,9 @@ namespace Ale.VnFramework
             {
                 if (e.dead || !e.handle.IsActive) continue;
 
-                float remainingScaled = e.scaledDuration - (Now(e.unscaled) - e.startTime);
+                // 暂停中进度停在 pausedAt，不能按「现在」算
+                float elapsed = (s_paused ? e.pausedAt : Now(e.unscaled)) - e.startTime;
+                float remainingScaled = e.scaledDuration - elapsed;
                 if (remainingScaled <= 0f) continue;   // 本帧就要结束了，交给它自然完成
 
                 // 折回「倍率 1 下的秒数」再按新倍率缩放。用 RateAtStart 而不是 oldRate：
@@ -174,6 +184,48 @@ namespace Ale.VnFramework
 
             // 重起后立刻失效（目标已销毁 / 时长被压到 0）：打死标记，交给 Prune 摘掉。
             if (!e.handle.IsActive) e.dead = true;
+            else if (s_paused) PauseEntry(e);
+        }
+
+        #endregion
+
+        #region 暂停
+
+        /// <summary>全局暂停中。</summary>
+        internal static bool IsPaused => s_paused;
+
+        /// <summary>
+        /// 暂停 / 继续全部在途作业，由 <see cref="VnStoryManager.Pause"/> / <see cref="VnStoryManager.Resume"/> 调用。
+        /// 暂停中新起的作业也先停着，继续时一起走。与 <c>Time.timeScale</c> 无关。
+        ///
+        /// <para>用句柄的 <c>Pause</c> / <c>Resume</c>，<b>句柄不变</b>：调用方存着的句柄（角色、音频的延时等）
+        /// 暂停中、继续后照样能 Kill。不能照倍率那样杀掉重起——重起会换掉句柄。</para>
+        /// </summary>
+        internal static void SetPaused(bool paused)
+        {
+            if (s_paused == paused) return;
+            s_paused = paused;
+
+            Prune();
+            foreach (var e in Entries)
+            {
+                if (e.dead || !e.handle.IsActive) continue;
+                if (paused)
+                {
+                    PauseEntry(e);
+                }
+                else
+                {
+                    e.startTime += Now(e.unscaled) - e.pausedAt;   // 暂停的这段不算进度
+                    e.handle.Resume();
+                }
+            }
+        }
+
+        private static void PauseEntry(Entry e)
+        {
+            e.pausedAt = Now(e.unscaled);
+            e.handle.Pause();
         }
 
         #endregion
@@ -323,6 +375,7 @@ namespace Ale.VnFramework
 
             e.handle = handle;
             Entries.Add(e);
+            if (s_paused) PauseEntry(e);   // 暂停中起的作业先停着，继续时再走
             return handle;
         }
 

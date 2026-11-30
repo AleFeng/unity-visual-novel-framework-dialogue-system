@@ -423,6 +423,24 @@ Dialogue System 的参数类型只有 Bool / Double / String / 数据库实体�
 > 其余演出取 `FastForwardRate`（默认 5）。分开是因为快进时台词是唯一需要「一眼扫过」的东西，
 > 而演出跟着 30 倍走只会糊成一片。
 
+### 全局暂停
+
+`VnStoryManager.Instance.Pause()` / `Resume()` / `IsPaused`：把剧情演出整体停住、从原处接着走。
+宿主通常在游戏暂停（打开暂停菜单）时调 `Pause()`、恢复时调 `Resume()`；也可以按需单独用。
+**与 `Time.timeScale` 无关**，重复调用无副作用。
+
+| 停住的 | 怎么停 |
+| --- | --- |
+| Dialogue System | `DialogueManager.Pause()`：打字机、字幕计时、序列器的 `Delay()` / `AudioWait()` 等。DS 早已被别处暂停的话本框架不碰，`Resume()` 时也不放开 |
+| 自动播放与快进 | 先收回快进（倍率回到常速），再停自动推进；暂停中自动、倍速、新对话停止、快进与隐藏 UI 的按钮操作都不响应 |
+| 演出补间 | `VnTween` 的全部在途作业（角色移动、淡入淡出、延时出场等）与背景交叉淡，暂停中新起的也先停着。用 `ToolkitTweenHandle.Pause()`，**句柄不变**，调用方存着的句柄照样能 Kill |
+| 黑幕转场 | 不随时间缩放的黑幕补间一起停；转场里等资源的超时不计暂停的时长 |
+| 语音 | 本行正在播的语音停在原处（后端实现了可选接口 `IVnAudioPauseControl` 时）。背景音乐、环境音与音效照放 |
+| 点击 | 对话画布的射线投射器关掉：继续、选项与播放按钮都点不到 |
+
+- 不停的：角色动画（由动画后端驱动；游戏暂停时随 `timeScale` 停住）、Dialogue System 场景切换管理器的动画。
+- 暂停中照样可以 `StopVnStory()`：收场的补间停着，`Resume()` 后走完。管理器在暂停中被销毁时自动放开暂停。
+
 ### 已读记录
 
 「新对话停止」要知道哪些台词读过。这一层**直接复用 Dialogue System 的 `SimStatus`**
@@ -502,6 +520,9 @@ playback.StateChanged += RefreshMyIcons;
 
 内置的 Fs 后端已经实现了它（需要 `com.fs.gameframework` ≥ 0.9.4）。
 
+[全局暂停](#全局暂停)要停住语音，需要后端再实现**可选接口 `IVnAudioPauseControl`**（按 Key 暂停 / 继续）。
+不实现时暂停照常生效、只是语音照放，并在首次需要时告警一次。内置的 Fs 后端经 `AudioManager.Pause(key)` / `UnPause(key)` 实现了它。
+
 ### 限制
 
 - **Spine / Live2D 的状态动画吃不到倍率**。`AnimatorBase` 没有实时时间缩放 API，速度在起播时
@@ -567,13 +588,14 @@ com.ale.vnframework/
 │   │   ├── IVnAudioBackend.cs   ← 接入自己的音频系统实现这个
 │   │   ├── EVnAudioCategory     （同文件）Bgm / Ambient / Sfx / Voice
 │   │   ├── IVnAudioPlaybackInfo.cs 可选能力：查询是否在播 + 设置倍速（自动播放等语音、快进倍速语音）
+│   │   ├── IVnAudioPauseControl.cs 可选能力：按 Key 暂停 / 继续（全局暂停时停住语音）
 │   │   ├── VnStoryAudio.cs      静态门面，持有当前后端
 │   │   ├── NullVnAudioBackend.cs 默认空实现
 │   │   └── FsVnAudioBackend.cs  Fs 后端（VNS_FS_GAMEFRAMEWORK 门控，兼作范例）
 │   ├── Playback/                播放控制：自动播放 / 倍速 / 快进 / 新对话停止 / 隐藏UI
 │   │   ├── VnPlaybackController.cs 状态机与自动推进协程（与 VnStoryManager 同物体）
 │   │   ├── VnPlaybackRate.cs    倍率权威。打字机倍率与演出倍率分开，理由见文件注释
-│   │   ├── VnTween.cs           ToolkitTween 的倍率感知包装
+│   │   ├── VnTween.cs           ToolkitTween 的倍率感知包装，兼管全局暂停（按句柄暂停，句柄不变）
 │   │   │                        ⚠ 在途补间用 Kill(false) 重起而非 Complete()——后者会同步
 │   │   │                        触发完成回调，把 StopStoryConversation / 角色出场提前引爆
 │   │   ├── IVnPlaybackRateReceiver.cs 可选契约：预制体自行跟随倍率
@@ -581,7 +603,7 @@ com.ale.vnframework/
 │   │   ├── VnReadHistoryCodec.cs 2bit/节点 位图 ⇄ Base64（纯函数，无 Unity 依赖）
 │   │   ├── VnPlaybackSaveData.cs 存档 DTO
 │   │   ├── VnPlaybackButton.cs  按钮视图：开/关图切换、快进长按
-│   │   └── VnUiHider.cs         隐藏UI + 运行时自建的全屏点击捕获器（独立画布）
+│   │   └── VnUiHider.cs         隐藏UI + 运行时自建的全屏点击捕获器（独立画布；对话画布被挂进别的画布时建在它旁边）
 │   └── Condition/               Toolkit 条件系统接入（独立程序集，按 toolkit 版本自动门控）
 │       ├── Ale.VnFramework.Condition.asmdef
 │       │                        versionDefines 从 com.ale.toolkit≥1.4.0 推出 VNS_HAS_CONDITION
@@ -661,6 +683,7 @@ public class VnStoryManager : ToolkitMonoSingleton<VnStoryManager>
 |---|---|
 | `void StartVnStory(string conversationName = null, Action onFinished = null, bool autoStopOnFinished = true, bool skipStartEntryConditions = false)` | 开始演出。UI / 背景 / 角色的**淡入只做一次**（重复调用会跳过），但传入的对话名**始终生效**——已在播放时再调一次即切到新对话（此时上一次登记的 `onFinished` 会被顶掉并告警）。<br>`onFinished`：该段对话播放完成后触发；**自然播完与中途 `StopVnStory` 都会触发**，两者经 DS 同一个 `OnConversationEnd` 收口、框架无从区分。经 `OnConversationEnd` 派发，覆写该方法的子类**必须调 base**。<br>`autoStopOnFinished`（1.6.1 起，默认 `true`）：播完后自动 `StopVnStory()`。回调里若接着开了下一段对话则自动跳过，不会把新剧情立刻淡出。传 `false` 用于连播。<br>`skipStartEntryConditions`（1.6.2 起，默认 `false`）：跳过**入口节点的条件判定**。会话的 START 指向首个真实节点，那个节点的条件顺带成了「本会话的准入门」——条件不成立时（`falseConditionAction` 为 Block）START 没有任何有效出边，`StartConversation` 原地返回，**一行都不播、也不发 `OnConversationEnd`**，调用方只看到「点了没反应」。传 `true` 改为直接以首个真实节点为入口开播，用于**准入已由外部判定**的场景（剧情回顾等）。只影响入口这一步，开播后各出边上的条件照常求值。 |
 | `void StopVnStory(bool clearAllData = true, Action onComplete = null)` | 停止演出。⚠️ 停对话发生在 UI 淡出的**完成回调**里，不是同步；且仅当 `clearAllData` 为 true 时才停。<br>`onComplete`（1.6.6+）：收场**真正完成**（对话已停、UI 已淡到全透明）后触发——需要「等它彻底停妥」的调用方不必自己数帧。本来就没在演出时立刻兑现。 |
+| `void Pause()` / `void Resume()` / `bool IsPaused { get; }` | 剧情演出的全局暂停与继续，重复调用无副作用，与 `Time.timeScale` 无关。停住 Dialogue System、自动播放与快进、演出补间、黑幕转场、本行语音与对话画布的点击；详见[全局暂停](#全局暂停)。 |
 | `string[] GetAllConversationName()` | 取剧情库中全部对话名。 |
 | `void RegisterGameplaySystem(string fieldTitle, Action<string> callback)` | 按**任意**字段标题接管演出流程：节点上出现该标题且值非空时，回调收到其 `Value`。重复注册会覆盖并告警。 |
 | `void UnregisterGameplaySystem(string fieldTitle)` | 注销。传空值时静默忽略。 |
@@ -863,6 +886,20 @@ public static class VnStoryAudio
     public static bool IsPlaying(EVnAudioCategory category, string audioKey);
     public static void SetPlaybackRate(EVnAudioCategory category, string audioKey, float rate);
 }
+
+// 可选能力：全局暂停时停住语音。不实现时语音照放（告警一次），其余照常暂停。
+public interface IVnAudioPauseControl
+{
+    void Pause(EVnAudioCategory category, string audioKey);
+    void Resume(EVnAudioCategory category, string audioKey);
+}
+
+public static class VnStoryAudio
+{
+    public static bool SupportsPauseControl { get; }
+    public static void Pause(EVnAudioCategory category, string audioKey);
+    public static void Resume(EVnAudioCategory category, string audioKey);
+}
 ```
 
 ### `VnPlaybackController`
@@ -900,6 +937,7 @@ public class VnPlaybackController : MonoBehaviour
     public void ResetToDefaults();                            // 同上
     public void NotifyStateChanged();                         // 主动刷一次界面（读档由管理器自动调用）
     public void SetUiHidden(bool hidden);                     // 由 VnUiHider 调用
+    public void SetStoryPaused(bool paused);                  // 由 VnStoryManager.Pause / Resume 调用
 }
 ```
 

@@ -30,7 +30,8 @@ namespace Ale.VnFramework
         [SerializeField] private Canvas[] extraCanvases;
 
         [Header("恢复用的点击捕获器")]
-        [Tooltip("捕获器所在画布的排序层级。要盖过所有被隐藏的画布，一般不用改。")]
+        [Tooltip("捕获器所在画布的排序层级（对话画布是独立的根画布时用）。要盖过所有被隐藏的画布，一般不用改。" +
+                 "对话画布被挂进别的画布时，捕获器建在它旁边、排序随那一层，不用这个值。")]
         [SerializeField] private int catcherSortingOrder = 32767;
 
         private readonly List<Canvas> _hostCanvases = new List<Canvas>();
@@ -64,10 +65,14 @@ namespace Ale.VnFramework
         /// <para><b>场景里没有 EventSystem 时会拒绝隐藏并报错</b>，而不是照做——
         /// 没有 EventSystem 就收不到点击，藏起来之后<b>永远恢复不了</b>，那是软锁。
         /// 宁可这个功能不生效。</para>
+        /// <para>剧情演出暂停中（<see cref="VnStoryManager.Pause"/>）不响应。</para>
         /// </summary>
         public void Hide()
         {
             if (IsHidden) return;
+
+            var manager = VnStoryManager.Instance;
+            if (manager && manager.IsPaused) return;
 
             if (EventSystem.current == null)
             {
@@ -115,6 +120,12 @@ namespace Ale.VnFramework
             if (IsHidden) Show();
         }
 
+        private void OnDestroy()
+        {
+            // 捕获器建在对话画布旁边时不是本物体的子物体，不会随本物体销毁。
+            if (_catcher && !_catcher.transform.IsChildOf(transform)) Destroy(_catcher.gameObject);
+        }
+
         private IEnumerable<Canvas> EnumerateCanvases()
         {
             var manager = VnStoryManager.Instance;
@@ -137,18 +148,38 @@ namespace Ale.VnFramework
 
         // 捕获器必须在**独立的画布**上：被隐藏的正是 uiCanvas，
         // 捕获器若挂在它下面会跟着一起失效，直接软锁。
+        //
+        // 对话画布被宿主挂进别的画布（如 UI 管理器的某一层）时，捕获器建在它旁边（同一父节点、紧跟其后），
+        // 排序随那一层：盖住对话画布，又不会盖到宿主更上层的界面（如暂停菜单）上去吃掉点击。
+        // 对话画布是独立的根画布时，捕获器同样是独立的覆盖画布，排到 catcherSortingOrder。
         private void EnsureCatcher()
         {
             if (_catcher) return;
 
+            var manager = VnStoryManager.Instance;
+            var uiCanvas = manager ? manager.UiCanvas : null;
+            bool nested = uiCanvas && !uiCanvas.isRootCanvas;
+
             var go = new GameObject("[VnHideUiCatcher]");
-            go.transform.SetParent(transform, false);
-            go.layer = LayerMask.NameToLayer("UI");
+            if (nested)
+            {
+                go.transform.SetParent(uiCanvas.transform.parent, false);
+                go.transform.SetSiblingIndex(uiCanvas.transform.GetSiblingIndex() + 1);
+                go.layer = uiCanvas.gameObject.layer;
+            }
+            else
+            {
+                go.transform.SetParent(transform, false);
+                go.layer = LayerMask.NameToLayer("UI");
+            }
 
             var canvas = go.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.overrideSorting = true;
-            canvas.sortingOrder = catcherSortingOrder;
+            if (!nested)
+            {
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                canvas.overrideSorting = true;
+                canvas.sortingOrder = catcherSortingOrder;
+            }
             go.AddComponent<GraphicRaycaster>();
 
             var image = go.AddComponent<Image>();
