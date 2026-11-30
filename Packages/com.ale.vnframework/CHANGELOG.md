@@ -25,6 +25,11 @@
 - `VnPlaybackController.SetStoryPaused(bool)`：暂停中不自动推进，自动、倍速、新对话停止、快进的按钮操作不响应（`ApplySettings` 等不受影响）。
 - 可选音频能力 `IVnAudioPauseControl`（按 Key 暂停 / 继续）与 `VnStoryAudio.Pause` / `Resume` / `SupportsPauseControl`。
   后端不实现时语音照放并告警一次。内置的 `FsVnAudioBackend` 经 `AudioManager.Pause(key)` / `UnPause(key)` 实现。
+- `VnStoryManager.AbortVnStory()`：立即终止，给宿主回标题、读档这类整局作废的时刻用。作废 `StartVnStory` 登记的播完回调（不触发）、
+  停黑幕转场并揭掉黑幕、停 Dialogue System 的对话、撤会话围栏、对话框立刻透明且不挡点击、清舞台、隐藏 UI 的恢复。
+  原先只有 `StopVnStory(false)`（淡出、保留对话）与 `StopVnStory()`（淡出完再停、触发播完回调）：前者之后对话一直留在
+  Dialogue System 里，后者因已不在演出中直接返回——自动播放开着时那段对话在后台自己往下走，Dialogue System 默认不打断
+  进行中的对话，下一段剧情被拒播。
 
 ### 变更
 

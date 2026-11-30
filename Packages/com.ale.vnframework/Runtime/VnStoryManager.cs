@@ -426,7 +426,57 @@ namespace Ale.VnFramework
             // 淡出 角色、特效
             FadeOutActorsAndEffects();
         }
-        
+
+        /// <summary>
+        /// 立即终止剧情演出：宿主回标题、读档这类「整局作废」的时刻用，当帧收拾干净。
+        /// <list type="bullet">
+        ///   <item>作废 <see cref="StartVnStory"/> 登记的播完回调（<c>onFinished</c> 与自动收场）——不会被触发。</item>
+        ///   <item>停掉黑幕转场（转场回调不再兑现），揭掉黑幕。</item>
+        ///   <item>停掉 Dialogue System 正在进行的对话（照常派发 <c>OnConversationEnd</c>），撤会话围栏。</item>
+        ///   <item>对话框立刻透明、不挡点击（不淡出），清舞台（头像、背景、角色与特效、音频），隐藏 UI 的恢复显示。</item>
+        /// </list>
+        /// <para>与 <see cref="StopVnStory"/> 的分工：剧情途中暂时离开、之后还要接着播时用 <c>StopVnStory(false)</c>（淡出、保留对话）；
+        /// 正常收场用 <c>StopVnStory()</c>（淡出完再停对话、触发播完回调）。<c>StopVnStory(false)</c> 之后对话仍在进行，
+        /// 再调 <c>StopVnStory(true)</c> 会因为已不在演出中而直接返回，那时要彻底收拾就用本方法。</para>
+        /// <para>没在演出、也没有残留对话时调用无副作用。演出暂停（<see cref="Pause"/>）中也可以调，暂停状态不变。</para>
+        /// </summary>
+        public void AbortVnStory()
+        {
+            // 先作废播完回调：下面停对话会派发 OnConversationEnd，HandleStoryConversationFinished 不能再兑现它
+            _pendingFinishConversation = null;
+            _onStoryFinished = null;
+            _autoStopOnFinished = true;
+
+            // 黑幕转场：停协程（开播 / 收场的回调都不再兑现），揭掉黑幕
+            StopScreenMaskRoutine();
+            if (screenMaskCanvasGroup)
+            {
+                ToolkitTween.Kill(screenMaskCanvasGroup);
+                _screenMaskTween = default;
+                screenMaskCanvasGroup.alpha = 0f;
+                screenMaskCanvasGroup.blocksRaycasts = false;
+            }
+
+            if (Playback) Playback.ForceStopFastForward();
+
+            // 停对话、撤围栏
+            if (DialogueManager.hasInstance && DialogueManager.isConversationActive) StopStoryConversation();
+            ClearConversationFence();
+
+            // 对话框：停掉在途的淡入 / 淡出（不让它们的完成回调再跑），直接置为透明、不挡点击
+            _isVnStoryStarted = false;
+            if (uiCanvasGroup) VnTween.Kill(uiCanvasGroup);
+            InitUI();
+            if (!uiCanvasGroup) SetUiRaycasterEnabled(false);
+
+            // 清舞台：对话结束时留在场上的、还没结束的，一并清掉
+            _isStageClearPending = true;
+            ClearStageIfPending();
+
+            var hider = GetComponent<VnUiHider>();
+            if (hider && hider.IsHidden) hider.Show();
+        }
+
         /// <summary>
         /// 开始 对话。
         /// </summary>

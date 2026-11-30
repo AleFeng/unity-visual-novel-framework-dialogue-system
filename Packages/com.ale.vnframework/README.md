@@ -91,9 +91,15 @@ using Ale.VnFramework;
 VnStoryManager.Instance.StartVnStory("Chapter01/Prologue");
 VnStoryManager.Instance.StopVnStory();                 // 默认清空演出数据
 VnStoryManager.Instance.StopVnStory(clearAllData: false);
+VnStoryManager.Instance.AbortVnStory();                // 立即终止：回标题、读档时用
 
 string[] names = VnStoryManager.Instance.GetAllConversationName();
 ```
+
+> ⚠️ `StopVnStory(clearAllData: false)` 只淡出、**不停对话**（剧情途中暂时离开、之后接着播用）。之后再调 `StopVnStory()`
+> 会因为已不在演出中直接返回，对话一直留在 Dialogue System 里：自动播放开着时它在后台自己往下走，
+> 而 Dialogue System 默认不打断进行中的对话，下一段剧情会被拒播。宿主回标题、读档这类整局作废的时刻，
+> 用 `AbortVnStory()` 当帧收拾干净：不淡出、不触发播完回调，停对话、撤围栏与黑幕、清舞台。
 
 要**一段接一段地连播**用 `PlaySequence`（1.6.4+）。段间的时序细节都在组件内部消化掉，
 调用方只管给一个名称列表：
@@ -683,6 +689,7 @@ public class VnStoryManager : ToolkitMonoSingleton<VnStoryManager>
 |---|---|
 | `void StartVnStory(string conversationName = null, Action onFinished = null, bool autoStopOnFinished = true, bool skipStartEntryConditions = false)` | 开始演出。UI / 背景 / 角色的**淡入只做一次**（重复调用会跳过），但传入的对话名**始终生效**——已在播放时再调一次即切到新对话（此时上一次登记的 `onFinished` 会被顶掉并告警）。<br>`onFinished`：该段对话播放完成后触发；**自然播完与中途 `StopVnStory` 都会触发**，两者经 DS 同一个 `OnConversationEnd` 收口、框架无从区分。经 `OnConversationEnd` 派发，覆写该方法的子类**必须调 base**。<br>`autoStopOnFinished`（1.6.1 起，默认 `true`）：播完后自动 `StopVnStory()`。回调里若接着开了下一段对话则自动跳过，不会把新剧情立刻淡出。传 `false` 用于连播。<br>`skipStartEntryConditions`（1.6.2 起，默认 `false`）：跳过**入口节点的条件判定**。会话的 START 指向首个真实节点，那个节点的条件顺带成了「本会话的准入门」——条件不成立时（`falseConditionAction` 为 Block）START 没有任何有效出边，`StartConversation` 原地返回，**一行都不播、也不发 `OnConversationEnd`**，调用方只看到「点了没反应」。传 `true` 改为直接以首个真实节点为入口开播，用于**准入已由外部判定**的场景（剧情回顾等）。只影响入口这一步，开播后各出边上的条件照常求值。 |
 | `void StopVnStory(bool clearAllData = true, Action onComplete = null)` | 停止演出。⚠️ 停对话发生在 UI 淡出的**完成回调**里，不是同步；且仅当 `clearAllData` 为 true 时才停。<br>`onComplete`（1.6.6+）：收场**真正完成**（对话已停、UI 已淡到全透明）后触发——需要「等它彻底停妥」的调用方不必自己数帧。本来就没在演出时立刻兑现。 |
+| `void AbortVnStory()` | 立即终止（宿主回标题、读档时用）：作废播完回调（不触发）、停黑幕转场并揭掉黑幕、停 Dialogue System 的对话（照常派发 `OnConversationEnd`）、撤会话围栏、对话框立刻透明且不挡点击、清舞台、隐藏 UI 的恢复。没在演出时调用无副作用。`StopVnStory(false)` 之后对话仍在进行、再调 `StopVnStory(true)` 会直接返回，那时用本方法。 |
 | `void Pause()` / `void Resume()` / `bool IsPaused { get; }` | 剧情演出的全局暂停与继续，重复调用无副作用，与 `Time.timeScale` 无关。停住 Dialogue System、自动播放与快进、演出补间、黑幕转场、本行语音与对话画布的点击；详见[全局暂停](#全局暂停)。 |
 | `string[] GetAllConversationName()` | 取剧情库中全部对话名。 |
 | `void RegisterGameplaySystem(string fieldTitle, Action<string> callback)` | 按**任意**字段标题接管演出流程：节点上出现该标题且值非空时，回调收到其 `Value`。重复注册会覆盖并告警。 |
