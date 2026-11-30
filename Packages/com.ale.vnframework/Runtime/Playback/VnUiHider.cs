@@ -81,6 +81,9 @@ namespace Ale.VnFramework
                 return;
             }
 
+            // 先建捕获器、再关画布：要看对话画布挂在哪，关掉的画布判断不准
+            EnsureCatcher();
+
             _hidden.Clear();
             foreach (var canvas in EnumerateCanvases())
             {
@@ -89,7 +92,6 @@ namespace Ale.VnFramework
                 canvas.enabled = false;
             }
 
-            EnsureCatcher();
             if (_catcher) _catcher.gameObject.SetActive(true);
 
             IsHidden = true;
@@ -158,7 +160,9 @@ namespace Ale.VnFramework
 
             var manager = VnStoryManager.Instance;
             var uiCanvas = manager ? manager.UiCanvas : null;
-            bool nested = uiCanvas && !uiCanvas.isRootCanvas;
+            // 看上面有没有别的画布，不用 isRootCanvas：画布组件被关掉时它恒为 true
+            var parent = uiCanvas ? uiCanvas.transform.parent : null;
+            bool nested = parent && parent.GetComponentInParent<Canvas>();
 
             var go = new GameObject("[VnHideUiCatcher]");
             if (nested)
