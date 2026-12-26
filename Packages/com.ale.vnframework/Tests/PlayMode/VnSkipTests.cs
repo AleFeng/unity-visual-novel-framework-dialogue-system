@@ -110,12 +110,13 @@ namespace Ale.VnFramework.Tests
             CollectionAssert.IsSubsetOf(new[] { "play voice4", "play sfx4" }, _rig.Audio.Calls);
         }
 
-        public enum EStopBy { Cancel, HoldAndRelease, Pause, StopStory }
+        public enum EStopBy { Cancel, HoldAndRelease, Pause, Abort, Stop, LeaveForNow, OutroTransition }
 
         [UnityTest]
         public IEnumerator Skip_CanBeStoppedMidway([Values] EStopBy by)
         {
             Build();
+            _rig.UseScreenMask(2f);
             _rig.Player.Play("A");
             yield return null;
             _playback.SkipToNextChoice();
@@ -126,13 +127,35 @@ namespace Ale.VnFramework.Tests
                 case EStopBy.Cancel: _playback.CancelSkip(); break;
                 case EStopBy.HoldAndRelease: _playback.BeginFastForward(); Assert.IsTrue(_playback.IsFastForwarding); _playback.EndFastForward(); break;
                 case EStopBy.Pause: _rig.Manager.Pause(); _rig.Manager.Resume(); break;
-                case EStopBy.StopStory: _rig.Manager.AbortVnStory(); break;
+                case EStopBy.Abort: _rig.Manager.AbortVnStory(); break;
+                case EStopBy.Stop: _rig.Manager.StopVnStory(); break;
+                case EStopBy.LeaveForNow: _rig.Manager.StopVnStory(false); break;
+                case EStopBy.OutroTransition: _rig.Manager.PlayStoryOutroTransition(null); break;
             }
             Assert.IsFalse(_playback.IsSkipping);
             Assert.AreEqual(1f, VnPlaybackRate.Playback);
             int recorded = _rig.Manager.Backlog.Entries.Count;
             for (int i = 0; i < 5; i++) yield return null;
             Assert.AreEqual(recorded, _rig.Manager.Backlog.Entries.Count, "停下后不再自己往下走");
+        }
+
+        // 越界的那一句已经被 Dialogue System 走到，但它后面的不能再执行
+        [UnityTest]
+        public IEnumerator Skip_IntoFence_RunsNothingBeyondTheFirstLine()
+        {
+            var a = VnTestRig.Conversation(1, "A", VnTestRig.Line(), VnTestRig.Line());
+            a.dialogueEntries[2].outgoingLinks.Add(new Link(1, 2, 2, 1));
+            _rig = new VnTestRig(a, VnTestRig.Conversation(2, "B", VnTestRig.Line(), VnTestRig.Line(), VnTestRig.Line(), VnTestRig.Line()));
+            _playback = _rig.Manager.gameObject.AddComponent<VnPlaybackController>();
+            _playback.StopOnUnread = false;
+            _rig.Player.PlaySequence(new[] { "A" }, stopAtConversationBoundary: true);
+            yield return new WaitForSeconds(0.6f);
+            _playback.SkipToNextChoice();
+            yield return new WaitForSeconds(0.8f);
+
+            Assert.IsNull(VnTestRig.Playing);
+            var beyond = DialogueManager.masterDatabase.GetConversation(2).GetDialogueEntry(2);
+            Assert.IsTrue(_rig.Manager.ReadHistory.IsUnread(beyond), "围栏外的第二句不该被走到");
         }
 
         [UnityTest]

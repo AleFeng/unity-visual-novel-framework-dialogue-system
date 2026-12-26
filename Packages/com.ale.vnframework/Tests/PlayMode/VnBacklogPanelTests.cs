@@ -53,6 +53,12 @@ namespace Ale.VnFramework.Tests
             info.SetValue(target, value);
         }
 
+        private IEnumerator PlayUntilReady()
+        {
+            _rig.Player.Play("A");
+            yield return new WaitForSeconds(0.6f);
+        }
+
         private int ShownItems
         {
             get
@@ -68,8 +74,7 @@ namespace Ale.VnFramework.Tests
         [UnityTest]
         public IEnumerator Open_PausesStoryAndListsLines_CloseResumes()
         {
-            _rig.Player.Play("A");
-            yield return null;
+            yield return PlayUntilReady();
             _panel.Open();
             Assert.IsTrue(_rig.Manager.IsPaused);
             Assert.AreEqual(1, ShownItems);
@@ -87,8 +92,7 @@ namespace Ale.VnFramework.Tests
         [UnityTest]
         public IEnumerator PausedByHost_StaysPausedAfterClose()
         {
-            _rig.Player.Play("A");
-            yield return null;
+            yield return PlayUntilReady();
             _rig.Manager.Pause();
             _panel.Open();
             _panel.Close();
@@ -98,8 +102,7 @@ namespace Ale.VnFramework.Tests
         [UnityTest]
         public IEnumerator Voice_ReplaysWithOriginalSettings_AndStopsOnClose()
         {
-            _rig.Player.Play("A");
-            yield return null;
+            yield return PlayUntilReady();
             _rig.Continue();
             yield return null;
             _panel.Open();
@@ -118,16 +121,57 @@ namespace Ale.VnFramework.Tests
             CollectionAssert.AreEquivalent(new[] { "stop v1", "stop v2" }, _rig.Audio.Calls);
         }
 
+        public enum EEnd { Abort, Stop, OutroTransition, StopAndPlayAgain }
+
+        // 面板在对话画布里、又让剧情暂停着：不跟着关掉的话，淡出走不动，关闭按钮也点不到
         [UnityTest]
-        public IEnumerator Abort_ClosesPanel_AndNextStoryIsNotPaused()
+        public IEnumerator StoryEndingWhileOpen_ClosesPanel_AndFinishesNormally([Values] EEnd end)
         {
+            _rig.UseScreenMask(2f);
+            yield return PlayUntilReady();
+            _panel.Open();
+            switch (end)
+            {
+                case EEnd.Abort: _rig.Manager.AbortVnStory(); break;
+                case EEnd.Stop: _rig.Manager.StopVnStory(); break;
+                case EEnd.OutroTransition: _rig.Manager.PlayStoryOutroTransition(null); break;
+                case EEnd.StopAndPlayAgain: _rig.Player.Stop(); _rig.Player.Play("A"); break;
+            }
+            Assert.IsFalse(_panel.IsOpen);
+            Assert.IsFalse(_rig.Manager.IsPaused);
+
+            yield return new WaitForSeconds(1.6f);
+            Assert.AreEqual(end == EEnd.StopAndPlayAgain ? "A" : null, VnTestRig.Playing);
+            Assert.AreEqual(end == EEnd.StopAndPlayAgain ? 1f : 0f, _rig.UiGroup.alpha, 0.001f);
+        }
+
+        [UnityTest]
+        public IEnumerator NotReady_DoesNotOpenNorPause()
+        {
+            _panel.Open();
+            Assert.IsFalse(_panel.IsOpen, "没有演出");
             _rig.Player.Play("A");
             yield return null;
             _panel.Open();
-            _rig.Manager.AbortVnStory();
+            Assert.IsFalse(_panel.IsOpen, "对话界面还在淡入");
+            Assert.IsFalse(_rig.Manager.IsPaused);
+            yield return new WaitForSeconds(0.6f);
+            _rig.Manager.StopVnStory();
+            _panel.Open();
+            Assert.IsFalse(_panel.IsOpen, "正在收场");
+        }
+
+        [UnityTest]
+        public IEnumerator HostResumingBehindPanel_KeepsStoryPaused([Values] bool isPausedByHostFirst)
+        {
+            yield return PlayUntilReady();
+            if (isPausedByHostFirst) _rig.Manager.Pause();
+            _panel.Open();
+            _rig.Manager.Pause();
+            _rig.Manager.Resume();
             yield return null;
-            yield return null;
-            Assert.IsFalse(_panel.IsOpen);
+            Assert.IsTrue(_rig.Manager.IsPaused, "面板还开着");
+            _panel.Close();
             Assert.IsFalse(_rig.Manager.IsPaused);
         }
     }

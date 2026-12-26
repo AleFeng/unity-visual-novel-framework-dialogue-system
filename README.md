@@ -363,8 +363,8 @@ Packages/com.ale.vnframework/        ← 包根
 │   ├── VnActorAnimator.cs       角色动画对接层（→ AnimatorBase，后端无关）
 │   ├── VnResponseButton.cs      分支选项按钮（已读 / 未读态）
 │   ├── Audio/                   可替换的音频后端（IVnAudioBackend + 空实现 + Fs 实现）
-│   │                            可选能力 IVnAudioPlaybackInfo：查询是否在播 + 设置倍速
-│   ├── Playback/                播放控制：自动播放 / 倍速 / 快进 / 新对话停止 / 隐藏UI
+│   │                            可选能力：查询是否在播与倍速、暂停语音、暂停场景音乐
+│   ├── Playback/                播放控制：自动播放 / 倍速 / 快进 / 跳到下一个选项 / 新对话停止 / 隐藏UI / 对话历史
 │   │                            含已读记录的位图编解码与存档 DTO
 │   └── Condition/               Toolkit 条件系统接入：判定器 → DS 的 Lua 条件函数
 │                                （独立程序集，按 toolkit 版本自动门控）

@@ -120,6 +120,22 @@ namespace Ale.VnFramework.Tests
         }
 
         [UnityTest]
+        public IEnumerator FailedStart_FadesTheOldStageInsteadOfDroppingIt()
+        {
+            _rig.Dispose();
+            _rig = new VnTestRig(VnTestRig.Conversation(1, "A", VnTestRig.Line("AudioBGM1", "bgm1")));
+            _rig.Player.Play("A", null, autoStopOnFinished: false);
+            yield return new WaitForSeconds(0.6f);
+            _rig.Continue();
+            yield return null;
+            LogAssert.Expect(LogType.Warning, new Regex("'没有这段' 没有播起来"));
+            _rig.Player.Play("没有这段");
+            Assert.AreEqual("bgm1", _rig.Audio.Channels["AudioBGM1"], "淡出走完之前，场上的东西要留着");
+            yield return new WaitForSeconds(0.7f);
+            Assert.IsEmpty(_rig.Audio.Channels);
+        }
+
+        [UnityTest]
         public IEnumerator FailedStart_LeavesNoFence()
         {
             LogAssert.Expect(LogType.Warning, new Regex("'没有这段' 没有播起来"));

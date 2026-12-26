@@ -503,6 +503,7 @@ namespace Ale.VnFramework
                 return;
             }
             _isVnStoryStarted = false;
+            CloseInteractions();
             _isStopping = true;
             _stopEndsConversation = clearAllData;
             _onStopped = onComplete;
@@ -513,6 +514,23 @@ namespace Ale.VnFramework
             FadeOutActorsAndEffects();
             // 淡出 UI。放在最后：没有可淡的东西时它会当场回调
             FadeOutUI(FinishStop);
+        }
+
+        // 开始收场时触发。历史面板靠它关掉自己：它让剧情暂停着，不关的话淡出走不动，关闭按钮又随对话界面一起失效
+        internal event Action StoryClosing;
+
+        /// <summary>
+        /// 演出界面是否已经完整地摆在玩家面前：淡入走完、没在收场、没有黑幕转场。
+        /// </summary>
+        internal bool IsStoryUiReady => _isVnStoryStarted && _isUiFadeInCompleted && _screenMaskRoutine == null;
+
+        /// <summary>
+        /// 收场的第一步：收回快进与跳过（否则淡出的这段时间里还在一句句往下推），关掉开着的历史面板。
+        /// </summary>
+        private void CloseInteractions()
+        {
+            if (Playback) Playback.ForceStopFastForward();
+            StoryClosing?.Invoke();
         }
 
         /// <summary>
@@ -591,7 +609,7 @@ namespace Ale.VnFramework
                 screenMaskCanvasGroup.blocksRaycasts = false;
             }
 
-            if (Playback) Playback.ForceStopFastForward();
+            CloseInteractions();
 
             // 停对话、撤围栏
             if (DialogueManager.hasInstance && DialogueManager.isConversationActive) StopStoryConversation();
@@ -1232,6 +1250,8 @@ namespace Ale.VnFramework
                 return;
             }
 
+            // 不等到全黑才收：黑幕合上之前还有几十帧
+            CloseInteractions();
             StopScreenMaskRoutine();
             _screenMaskRoutine = StartCoroutine(StoryOutroTransitionRoutine(onStopped, onComplete));
         }

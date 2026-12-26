@@ -110,16 +110,21 @@ namespace Ale.VnFramework
         #endregion
 
         #region 可选能力：场景音乐
+        // 宿主可能在剧情之前就自己暂停了 BGM，那种情况收场时不能替它放出来
+        private bool _hasPausedBgm;
+
         public void PauseHostMusic()
         {
             var manager = Manager;
-            if (manager) manager.PauseBGM();
+            _hasPausedBgm = manager && manager.IsBGMPlaying;
+            if (_hasPausedBgm) manager.PauseBGM();
         }
 
         public void ResumeHostMusic()
         {
             var manager = Manager;
-            if (manager) manager.ResumeBGM();
+            if (_hasPausedBgm && manager) manager.ResumeBGM();
+            _hasPausedBgm = false;
         }
         #endregion
     }

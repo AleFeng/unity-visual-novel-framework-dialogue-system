@@ -456,7 +456,7 @@ Dialogue System 的参数类型只有 Bool / Double / String / 数据库实体�
 > 而演出跟着 30 倍走只会糊成一片。
 
 **跳到下一个选项是快进的一种**：期间 `IsFastForwarding` 与 `IsSkipping` 都为 true，凡是会停掉快进的（弹出选项、对话结束、
-剧情暂停、隐藏 UI）都会停掉它。途中每一句照常走完——脚本、变量、`RegisterGameplaySystem` 的回调都执行，舞台、背景音乐与环境音逐句更新，
+剧情暂停、隐藏 UI、开始收场）都会停掉它。途中每一句照常走完——脚本、变量、`RegisterGameplaySystem` 的回调都执行，舞台、背景音乐与环境音逐句更新，
 停下时就是那一句该有的样子；只有**音效与语音不放**。资源还在加载时会等，没进过内存的长剧情因此会慢一些。
 
 ### 全局暂停
@@ -516,7 +516,9 @@ foreach (VnBacklogEntry e in VnStoryManager.Instance.Backlog.Entries)
   （说话人、台词、“玩家所选”标记、重听按钮，除台词外都可以不配）。
 - 打开方式：`VnPlaybackButton` 用途选 `Backlog` 并指定面板，或自己调 `Open()` / `Close()` / `Toggle()`。本包不绑按键，
   滚轮上滑、Esc 关闭这类由宿主接。
-- 剧情在打开前已被宿主暂停时，关闭面板不会替宿主恢复。`AbortVnStory` 时面板自动关闭。
+- 没有演出、对话界面还在淡入、正在收场或有黑幕转场时，`Open()` 不响应。开始收场（`StopVnStory` / `PlayStoryOutroTransition` /
+  `AbortVnStory`）时面板自动关闭，收场照常走完。
+- 剧情在打开前已被宿主暂停时，关闭面板不会替宿主恢复。面板开着时宿主调了 `Resume()`（关掉自己的暂停菜单），剧情仍会停着，等面板关闭才继续。
 - 重听的恰好是当前这一句时，它原本停着的语音会一起停掉，关闭后不再续播。
 
 ### 存档接口

@@ -31,23 +31,28 @@ namespace Ale.VnFramework
         private Coroutine _replayRoutine;
         // 剧情是不是由本面板暂停的。宿主自己先暂停了的话，关闭时不替它继续
         private bool _hasPausedStory;
-        // 打开时管理器的中止计数。变了说明整局已经作废，面板该跟着关掉
-        private int _abortSerial;
+        // 打开时订阅的那个管理器，关闭时向它退订
+        private VnStoryManager _manager;
 
         /// <summary>面板是否开着。</summary>
         public bool IsOpen => gameObject.activeSelf;
 
-        /// <summary>打开并滚到最新一句，剧情暂停。已经开着时只刷新内容。</summary>
+        /// <summary>
+        /// 打开并滚到最新一句，剧情暂停。已经开着时只刷新内容。
+        /// <para>没有演出、对话界面还在淡入、正在收场或有黑幕转场时不响应：那时面板要么看不见、要么点不到，
+        /// 却会把剧情停在半路。</para>
+        /// </summary>
         public void Open()
         {
             var manager = VnStoryManager.Instance;
-            if (!manager) return;
+            if (!manager || !manager.IsStoryUiReady) return;
 
             if (!IsOpen)
             {
+                _manager = manager;
+                manager.StoryClosing += Close;
                 _hasPausedStory = !manager.IsPaused;
                 if (_hasPausedStory) manager.Pause();
-                _abortSerial = manager.AbortSerial;
                 gameObject.SetActive(true);
             }
             Rebuild(manager.Backlog.Entries);
@@ -112,12 +117,16 @@ namespace Ale.VnFramework
 
         private void Update()
         {
-            var manager = VnStoryManager.Instance;
-            if (!manager || manager.AbortSerial != _abortSerial) Close();
+            // 宿主在面板开着时关掉自己的暂停菜单，会把剧情一起放开。面板还盖着，接着停住
+            if (!_manager || _manager.IsPaused) return;
+            _manager.Pause();
+            _hasPausedStory = true;
         }
 
         private void OnDisable()
         {
+            if (_manager) _manager.StoryClosing -= Close;
+            _manager = null;
             StopReplay();
             if (!_hasPausedStory) return;
             _hasPausedStory = false;

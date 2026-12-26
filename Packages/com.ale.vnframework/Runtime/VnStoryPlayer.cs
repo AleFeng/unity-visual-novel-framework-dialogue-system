@@ -164,8 +164,10 @@ namespace Ale.VnFramework
                     skipStartEntryConditions))
             {
                 Unsubscribe();
-                // 多半是别处的剧情还在播：围栏是它的，还给它
-                VnStoryManager.Instance.SetConversationFence(DialogueManager.IsConversationActive ? previousFence : null);
+                // 多半是别处的剧情还在播：围栏是它的，还给它。没有的话只撤掉——
+                // SetConversationFence 会把刚开始的收场当场做完，场上的画面就不是淡出而是瞬间消失了
+                if (DialogueManager.IsConversationActive) VnStoryManager.Instance.SetConversationFence(previousFence);
+                else VnStoryManager.Instance.ClearConversationFence();
                 return;
             }
 
