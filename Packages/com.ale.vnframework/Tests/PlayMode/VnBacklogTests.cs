@@ -48,6 +48,31 @@ namespace Ale.VnFramework.Tests
         }
 
         [UnityTest]
+        public IEnumerator DestroyedMidStory_StopsMusic_AndDelayedSoundsNeverPlay()
+        {
+            _rig = new VnTestRig(VnTestRig.Conversation(1, "A", VnTestRig.Line("AudioBGM1", "bgm", "AudioVoice1", "late|1|1|0.05")));
+            _rig.Player.Play("A");
+            yield return null;
+            var audio = _rig.Audio;
+            Object.DestroyImmediate(_rig.Manager.gameObject);
+            VnStoryAudio.Backend = audio;
+            yield return new WaitForSeconds(0.15f);
+            CollectionAssert.AreEqual(new[] { "channel bgm", "stopchannel AudioBGM1" }, audio.Calls);
+        }
+
+        [UnityTest]
+        public IEnumerator AudioWithoutKey_WarnsWithFieldTitle_AndPlaysNothing()
+        {
+            _rig = new VnTestRig(VnTestRig.Conversation(1, "A", VnTestRig.Line("AudioVoice1", "|0.5", "AudioBGM1", "||1.2")));
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("AudioBGM1"));
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("AudioVoice1"));
+            _rig.Player.Play("A");
+            yield return null;
+            Assert.IsEmpty(_rig.Audio.Calls);
+            Assert.IsEmpty(Backlog.Entries[0].Voices);
+        }
+
+        [UnityTest]
         public IEnumerator ChosenOption_IsMarked_AndOnlyThatOne()
         {
             _rig = new VnTestRig(VnTestRig.Choice(1, "A"));

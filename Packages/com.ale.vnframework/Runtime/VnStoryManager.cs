@@ -87,6 +87,14 @@ namespace Ale.VnFramework
             // 暂停中被销毁：放开暂停。VnTween 的暂停是静态的，不放开的话之后所有演出补间都停着。
             if (_isPaused) Resume();
 
+            // 剧情还没停就被销毁（切场景）：排着的延迟播放会在本对象没了之后照样响起来，已在放的背景音乐也再没人停。
+            // 退出时音频系统可能已经先拆掉，不去碰它
+            if (!IsQuitting)
+            {
+                ClearAllBGM();
+                ClearAllSfx();
+            }
+
             // 注销Lua函数。必须与 Awake 的注册配对：Lua 环境是静态的，注册项会强引用 this，
             // 而 Dialogue System 的 RegisterFunction 不是覆盖语义——同名函数再次注册时它只打一条
             // 「已注册」日志并**保留旧绑定**。不注销的话，下一个 VnStoryManager 注册会被忽略，
@@ -3304,6 +3312,13 @@ namespace Ale.VnFramework
             return true;
         }
 
+        // 写了参数却没写 Key（如 "|0.5"）：不知道该放什么，跳过并指出是哪个字段
+        private void WarnIfAudioKeyMissing(string audioFieldTitle, string audioParam)
+        {
+            if (string.IsNullOrEmpty(audioParam)) return;
+            Debug.LogWarning($"剧情演出 >> 字段 '{audioFieldTitle}' 的值 '{audioParam}' 缺少音频 Key（第一段），本句跳过它。", this);
+        }
+
         /// <summary>
         /// 播放 背景音乐。
         /// </summary>
@@ -3341,6 +3356,7 @@ namespace Ale.VnFramework
                     _dicBgmChannels[audioFieldTitle] = bgm;
                 }
             }
+            else WarnIfAudioKeyMissing(audioFieldTitle, audioParam);
         }
         
         /// <summary>
@@ -3433,6 +3449,7 @@ namespace Ale.VnFramework
                     _dicSfxFieldTitleToAudioKey[audioFieldTitle] = (audioKey, category, pitch);
                 }
             }
+            else WarnIfAudioKeyMissing(audioFieldTitle, audioParam);
         }
         
         /// <summary>
@@ -3625,123 +3642,75 @@ namespace Ale.VnFramework
         }
 
         /// <summary>
-        /// 解析字符串为 字符串 和 一个浮点数。
+        /// 按 <c>|</c> 拆开剧本参数。<b>保留空段</b>：中间留空表示「这一项用默认值」，丢掉它后面的参数会整体前移一位。
         /// </summary>
-        /// <param name="paramString"></param>
-        /// <param name="outString"></param>
-        /// <param name="outFloat"></param>
-        /// <param name="defaultFloat"></param>
-        /// <returns></returns>
-        private static void ParseStringAndFloat(string paramString, out string outString, out float outFloat,
-            float defaultFloat = -1f)
-        {
-            outString = null;
-            outFloat = defaultFloat;
-            if (string.IsNullOrEmpty(paramString)) return;
+        private static string[] SplitParam(string paramString)
+            => string.IsNullOrEmpty(paramString) ? Array.Empty<string>() : paramString.Split('|');
 
-            // 按 | 分割
-            var values = paramString.Split('|', StringSplitOptions.RemoveEmptyEntries);
-            if (values.Length >= 2)
-            {
-                outString = values[0];
-                ParseFloat(values[1], ref outFloat);
-            }
-            else if (values.Length == 1)
-            {
-                outString = values[0];
-            }
+        /// <summary>
+        /// 取第 <paramref name="index"/> 段的数值。没写到这一段、留空或不是数字时保持 <paramref name="value"/> 原值。
+        /// </summary>
+        private static void ParseFloatAt(string[] values, int index, ref float value)
+        {
+            if (index < values.Length) ParseFloat(values[index], ref value);
         }
 
         /// <summary>
-        /// 解析字符串为 Vector3 和 一个浮点数。
+        /// 解析 <c>字符串|数值</c>。
+        /// </summary>
+        /// <param name="paramString"></param>
+        /// <param name="outString">第一段。整串为空时为 null，只有第一段留空时为空串。</param>
+        /// <param name="outFloat">第二段，没填时为 <paramref name="defaultFloat"/>。</param>
+        /// <param name="defaultFloat"></param>
+        private static void ParseStringAndFloat(string paramString, out string outString, out float outFloat,
+            float defaultFloat = -1f)
+        {
+            var values = SplitParam(paramString);
+            outString = values.Length > 0 ? values[0] : null;
+            outFloat = defaultFloat;
+            ParseFloatAt(values, 1, ref outFloat);
+        }
+
+        /// <summary>
+        /// 解析 <c>X|Y|Z|数值</c>，没填的分量保持默认值。
         /// </summary>
         /// <param name="paramString"></param>
         /// <param name="outVector3"></param>
         /// <param name="outFloat"></param>
         /// <param name="defaultVec3">默认 Vector3值</param>
         /// <param name="defaultFloat"></param>
-        /// <returns></returns>
         private static void ParseVector3AndFloat(string paramString, out Vector3 outVector3, out float outFloat,
             Vector3 defaultVec3, float defaultFloat = -1f)
         {
+            var values = SplitParam(paramString);
             outVector3 = defaultVec3;
             outFloat = defaultFloat;
-            if (string.IsNullOrEmpty(paramString)) return;
-
-            // 按 | 分割
-            var values = paramString.Split('|', StringSplitOptions.RemoveEmptyEntries);
-            if (values.Length >= 4)
-            {
-                ParseFloat(values[0], ref outVector3.x);
-                ParseFloat(values[1], ref outVector3.y);
-                ParseFloat(values[2], ref outVector3.z);
-                ParseFloat(values[3], ref outFloat);
-            }
-            else if (values.Length == 3)
-            {
-                ParseFloat(values[0], ref outVector3.x);
-                ParseFloat(values[1], ref outVector3.y);
-                ParseFloat(values[2], ref outVector3.z);
-            }
-            else if (values.Length == 2)
-            {
-                ParseFloat(values[0], ref outVector3.x);
-                ParseFloat(values[1], ref outVector3.y);
-            }
-            else if (values.Length == 1)
-            {
-                ParseFloat(values[0], ref outVector3.x);
-            }
+            ParseFloatAt(values, 0, ref outVector3.x);
+            ParseFloatAt(values, 1, ref outVector3.y);
+            ParseFloatAt(values, 2, ref outVector3.z);
+            ParseFloatAt(values, 3, ref outFloat);
         }
-        
+
         /// <summary>
-        /// 解析字符串为 字符串 和 三个浮点数。
+        /// 解析 <c>字符串|数值|数值|数值</c>。
         /// </summary>
         /// <param name="paramString"></param>
-        /// <param name="outString"></param>
-        /// <param name="outFloat1"></param>
+        /// <param name="outString">第一段。</param>
+        /// <param name="outFloat1">没填时为哨兵 -1，调用方据此区分「没配」与「配了 0」。下同。</param>
         /// <param name="outFloat2"></param>
         /// <param name="outFloat3"></param>
-        /// <returns></returns>
+        /// <returns>有没有第一段。整串为空、或第一段留空时为 false。</returns>
         private static bool ParseStringAndThreeFloat(string paramString, out string outString, out float outFloat1, out float outFloat2, out float outFloat3)
         {
-            outString = null;
-            // 哨兵 -1：调用方据此区分「没配」与「配了 0」。解析失败时 ParseFloat 不改写，哨兵得以保留。
+            var values = SplitParam(paramString);
+            outString = values.Length > 0 ? values[0] : null;
             outFloat1 = -1f;
             outFloat2 = -1f;
             outFloat3 = -1f;
-            if (string.IsNullOrEmpty(paramString)) return false;
-
-            // 按 | 分割
-            var values = paramString.Split('|', StringSplitOptions.RemoveEmptyEntries);
-            if (values.Length >= 4)
-            {
-                outString = values[0];
-                ParseFloat(values[1], ref outFloat1);
-                ParseFloat(values[2], ref outFloat2);
-                ParseFloat(values[3], ref outFloat3);
-                return true;
-            }
-            else if (values.Length == 3)
-            {
-                outString = values[0];
-                ParseFloat(values[1], ref outFloat1);
-                ParseFloat(values[2], ref outFloat2);
-                return true;
-            }
-            else if (values.Length == 2)
-            {
-                outString = values[0];
-                ParseFloat(values[1], ref outFloat1);
-                return true;
-            }
-            else if (values.Length == 1)
-            {
-                outString = values[0];
-                return true;
-            }
-
-            return false;
+            ParseFloatAt(values, 1, ref outFloat1);
+            ParseFloatAt(values, 2, ref outFloat2);
+            ParseFloatAt(values, 3, ref outFloat3);
+            return !string.IsNullOrEmpty(outString);
         }
         #endregion
 

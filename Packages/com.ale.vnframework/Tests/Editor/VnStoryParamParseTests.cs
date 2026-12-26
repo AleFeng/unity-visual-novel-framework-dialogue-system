@@ -74,6 +74,27 @@ namespace Ale.VnFramework.Tests
             CollectionAssert.AreEqual(new object[] { "voice", 0.8f, 1.2f, 2f }, new[] { full[1], full[2], full[3], full[4] });
         }
 
+        // 中间留空表示「这一项用默认值」，后面的参数不能前移
+        [Test]
+        public void EmptyMiddleParts_KeepDefault_WithoutShifting()
+        {
+            var pitchOnly = ParseAudio("Key||1.2");
+            CollectionAssert.AreEqual(new object[] { "Key", -1f, 1.2f, -1f }, new[] { pitchOnly[1], pitchOnly[2], pitchOnly[3], pitchOnly[4] });
+            var delayOnly = ParseAudio("Key|||2");
+            CollectionAssert.AreEqual(new object[] { "Key", -1f, -1f, 2f }, new[] { delayOnly[1], delayOnly[2], delayOnly[3], delayOnly[4] });
+
+            var vector = Parse("ParseVector3AndFloat", "1||2", null, null, new Vector3(7f, 8f, 9f), 1f);
+            Assert.AreEqual(new Vector3(1f, 8f, 2f), vector[1]);
+            var speedOnly = Parse("ParseVector3AndFloat", "|||0.5", null, null, new Vector3(7f, 8f, 9f), 1f);
+            Assert.AreEqual(new Vector3(7f, 8f, 9f), speedOnly[1]);
+            Assert.AreEqual(0.5f, speedOnly[2]);
+        }
+
+        // 动画状态是一串 Key，没有位置含义，空段照旧忽略
+        [Test]
+        public void StateList_IgnoresEmptyParts()
+            => CollectionAssert.AreEqual(new[] { "Idle", "Smile" }, (string[])Parse("ParseStringArray", "Idle||Smile|", null)[1]);
+
         [TestCase(null)]
         [TestCase("")]
         public void EmptyText_IsNotAnError(string text)
