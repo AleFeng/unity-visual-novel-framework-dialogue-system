@@ -639,7 +639,9 @@ com.ale.vnframework/
 │   │   └── VnConditionLuaFunctionInfoGenerator.cs
 │   │                            菜单首次创建（征得同意）+ DidReloadScripts 同步
 │   └── L10n/                         编辑器界面的英 / 日译表
-├── Tests/Editor/                EditMode 测试：已读记录编解码、剧本参数解析
+├── Tests/
+│   ├── Editor/                  EditMode 测试：已读记录编解码、剧本参数解析
+│   └── PlayMode/                PlayMode 测试：演出流程。VnTestRig 用假的 UI / 资源 / 音频搭最小环境
 ├── Docs~/                       Unity 不导入（~ 后缀）
 │   ├── Setup/PixelCrushers/     ⚠ Dialogue System 的 asmdef 副本与说明
 │   └── VnStoryManager/          使用文档、截图与演示视频
@@ -688,9 +690,9 @@ public class VnStoryManager : ToolkitMonoSingleton<VnStoryManager>
 
 | 成员 | 说明 |
 |---|---|
-| `void StartVnStory(string conversationName = null, Action onFinished = null, bool autoStopOnFinished = true, bool skipStartEntryConditions = false)` | 开始演出。UI / 背景 / 角色的**淡入只做一次**（重复调用会跳过），但传入的对话名**始终生效**——已在播放时再调一次即切到新对话（此时上一次登记的 `onFinished` 会被顶掉并告警）。<br>`onFinished`：该段对话播放完成后触发；**自然播完与中途 `StopVnStory` 都会触发**，两者经 DS 同一个 `OnConversationEnd` 收口、框架无从区分。经 `OnConversationEnd` 派发，覆写该方法的子类**必须调 base**。<br>`autoStopOnFinished`（1.6.1 起，默认 `true`）：播完后自动 `StopVnStory()`。回调里若接着开了下一段对话则自动跳过，不会把新剧情立刻淡出。传 `false` 用于连播。<br>`skipStartEntryConditions`（1.6.2 起，默认 `false`）：跳过**入口节点的条件判定**。会话的 START 指向首个真实节点，那个节点的条件顺带成了「本会话的准入门」——条件不成立时（`falseConditionAction` 为 Block）START 没有任何有效出边，`StartConversation` 原地返回，**一行都不播、也不发 `OnConversationEnd`**，调用方只看到「点了没反应」。传 `true` 改为直接以首个真实节点为入口开播，用于**准入已由外部判定**的场景（剧情回顾等）。只影响入口这一步，开播后各出边上的条件照常求值。 |
-| `void StopVnStory(bool clearAllData = true, Action onComplete = null)` | 停止演出。⚠️ 停对话发生在 UI 淡出的**完成回调**里，不是同步；且仅当 `clearAllData` 为 true 时才停。<br>`onComplete`（1.6.6+）：收场**真正完成**（对话已停、UI 已淡到全透明）后触发——需要「等它彻底停妥」的调用方不必自己数帧。本来就没在演出时立刻兑现。 |
-| `void AbortVnStory()` | 立即终止（宿主回标题、读档时用）：作废播完回调（不触发）、停黑幕转场并揭掉黑幕、停 Dialogue System 的对话（照常派发 `OnConversationEnd`）、撤会话围栏、对话框立刻透明且不挡点击、清舞台、隐藏 UI 的恢复。没在演出时调用无副作用。`StopVnStory(false)` 之后对话仍在进行、再调 `StopVnStory(true)` 会直接返回，那时用本方法。 |
+| `bool StartVnStory(string conversationName = null, Action onFinished = null, bool autoStopOnFinished = true, bool skipStartEntryConditions = false)` | 开始演出。UI / 背景 / 角色的**淡入只做一次**（重复调用会跳过），但传入的对话名每次都会尝试播放。<br>**返回指定的对话是否真的开始了**：名字不存在、入口条件不成立，或已有别的对话在进行而 Dialogue System 没开启打断（`Interrupt Active Conversations`，默认关）时返回 `false`，告警写明原因，为它淡入的对话框会收回，不触发 `onFinished`。上一次收场还在淡出时，先当场收完再开。<br>`onFinished`：该段对话播放完成后触发；**自然播完与中途 `StopVnStory` 都会触发**，两者经 DS 同一个 `OnConversationEnd` 收口、框架无从区分。经 `OnConversationEnd` 派发，覆写该方法的子类**必须调 base**。<br>`autoStopOnFinished`（1.6.1 起，默认 `true`）：播完后自动 `StopVnStory()`。回调里若接着开了下一段对话则自动跳过，不会把新剧情立刻淡出。传 `false` 用于连播。<br>`skipStartEntryConditions`（1.6.2 起，默认 `false`）：跳过**入口节点的条件判定**。会话的 START 指向首个真实节点，那个节点的条件顺带成了「本会话的准入门」——条件不成立时（`falseConditionAction` 为 Block）START 没有任何有效出边，`StartConversation` 原地返回，**一行都不播、也不发 `OnConversationEnd`**，本方法返回 `false`。传 `true` 改为直接以首个真实节点为入口开播，用于**准入已由外部判定**的场景（剧情回顾等）。只影响入口这一步，开播后各出边上的条件照常求值。 |
+| `void StopVnStory(bool clearAllData = true, Action onComplete = null)` | 停止演出。⚠️ 停对话发生在 UI 淡出的**完成回调**里，不是同步；且仅当 `clearAllData` 为 true 时才停。<br>`onComplete`（1.6.6+）：收场**真正完成**（对话已停、UI 已淡到全透明）后触发——需要「等它彻底停妥」的调用方不必自己数帧。本来就没在演出时立刻兑现；上一次收场还在淡出时并进那一次，等它停妥。 |
+| `void AbortVnStory()` | 立即终止（宿主回标题、读档时用）：作废播完回调与还没兑现的 `StopVnStory` 回调（都不触发）、停黑幕转场并揭掉黑幕、停 Dialogue System 的对话（照常派发 `OnConversationEnd`）、撤会话围栏、对话框立刻透明且不挡点击、清舞台、隐藏 UI 的恢复。没在演出时调用无副作用。`StopVnStory(false)` 之后对话仍在进行、再调 `StopVnStory(true)` 会直接返回，那时用本方法。 |
 | `void Pause()` / `void Resume()` / `bool IsPaused { get; }` | 剧情演出的全局暂停与继续，重复调用无副作用，与 `Time.timeScale` 无关。停住 Dialogue System、自动播放与快进、演出补间、黑幕转场、本行语音与对话画布的点击；详见[全局暂停](#全局暂停)。 |
 | `string[] GetAllConversationName()` | 取剧情库中全部对话名。 |
 | `void RegisterGameplaySystem(string fieldTitle, Action<string> callback)` | 按**任意**字段标题接管演出流程：节点上出现该标题且值非空时，回调收到其 `Value`。重复注册会覆盖并告警。 |
@@ -727,7 +729,7 @@ public class VnStoryManager : ToolkitMonoSingleton<VnStoryManager>
 
 | 成员 | 说明 |
 |---|---|
-| `void PlayStoryIntroTransition(Action onBlackout, Action onComplete = null)` | **开场转场**：黑幕淡入到全黑 → 全黑时执行 `onBlackout`（调用方在此开播）→ 等 `IsStoryPresentationReady` → 黑幕淡出。 |
+| `void PlayStoryIntroTransition(Action onBlackout, Action onComplete = null)` | **开场转场**：黑幕淡入到全黑 → 全黑时执行 `onBlackout`（调用方在此开播）→ 等 `IsStoryPresentationReady` → 黑幕淡出。剧情没播起来时不等，直接揭幕。 |
 | `void PlayStoryOutroTransition(Action onStopped, Action onComplete = null)` | **收场转场**：黑幕淡入到全黑 → 全黑时 `StopVnStory()` 并**等它真正停妥** → 执行 `onStopped`（调用方在此关闭宿主界面）→ 等一帧 → 黑幕淡出。<br>停演出这一步由本方法自己做：它是异步的（UI 要淡出约半秒），这个等待没理由让每个调用方各写一遍。 |
 | `bool IsStoryPresentationReady { get; }` | 演出是否已经「铺好」：UI 淡入已**走完** 且没有演出资源在加载中。<br>刻意**不**要求「对话处于激活状态」——会话被入口条件拦下时它永远为 false，那样只会让玩家干瞪着黑幕直到超时。 |
 | `void FadeInScreenMask(Action onComplete = null)` | 低层原语：黑幕淡入（淡到全黑）。 |
@@ -760,8 +762,8 @@ public enum VnStoryPlayer.AutoPlayTiming { Manual, OnStart, OnEnable }
 |---|---|
 | `void Play()` | 用当前 `ConversationName` 播放。可直接绑到 Button 的 OnClick。名称为空时告警并返回。 |
 | `void Play(string conversationNamePlay)` | 播放指定对话，并把名称记进 `ConversationName`。 |
-| `void Play(string conversationNamePlay, Action onFinished, bool autoStopOnFinished = true, bool skipStartEntryConditions = false)` | 播放并登记完成回调与收场方式，四个参数直通 `VnStoryManager.StartVnStory`。<br>⚠️ `onFinished` **自然播完与中途停止都会触发**，框架不区分这两者。<br>1.6.4 起：**会先中止在排的连播队列**——单段播放是一次全新的播放请求，不清队列的话，排在后面的那一段会在一帧后把这次请求顶掉。 |
-| `void PlaySequence(IList<string> conversationNamePlays, Action onFinished = null, bool autoStopOnFinished = true, bool skipStartEntryConditions = false, bool stopAtConversationBoundary = false)` | **按顺序连播多段**（1.6.4+）。空项跳过；只有一段时等价于 `Play`，不留下队列状态。<br>**前 N-1 段不收场**，UI 与背景留在场上等下一段接手；**最后一段透传 `autoStopOnFinished`**，于是连播与单播的收尾表现一致。<br>**段间跨一帧再播下一段**：完成回调跑在 DS 的 `ConversationController.Close()` 广播里，此刻 `IsPlaying` 尚未被 `conversationEnded` 复位，直接接着播会被 `Play` 开头的「已在播放中」守卫**静默吞掉**；在 DS 的收尾调用栈里重入开新对话本身也不稳。<br>`onFinished` 是**整队**的回调，只兑现一次（不是每段一次），同样「播完与被打断都会触发」。 |
+| `void Play(string conversationNamePlay, Action onFinished, bool autoStopOnFinished = true, bool skipStartEntryConditions = false)` | 播放并登记完成回调与收场方式，四个参数直通 `VnStoryManager.StartVnStory`。没播起来时 `IsPlaying` 保持 `false`、不触发 `onFinished`，可接着再播。<br>⚠️ `onFinished` **自然播完与中途停止都会触发**，框架不区分这两者。<br>1.6.4 起：**会先中止在排的连播队列**——单段播放是一次全新的播放请求，不清队列的话，排在后面的那一段会在一帧后把这次请求顶掉。 |
+| `void PlaySequence(IList<string> conversationNamePlays, Action onFinished = null, bool autoStopOnFinished = true, bool skipStartEntryConditions = false, bool stopAtConversationBoundary = false)` | **按顺序连播多段**（1.6.4+）。空项跳过；只有一段时等价于 `Play`，不留下队列状态。<br>**前 N-1 段不收场**，UI 与背景留在场上等下一段接手；**最后一段透传 `autoStopOnFinished`**，于是连播与单播的收尾表现一致。<br>**段间跨一帧再播下一段**：完成回调跑在 DS 的 `ConversationController.Close()` 广播里，此刻 `IsPlaying` 尚未被 `conversationEnded` 复位，直接接着播会被 `Play` 开头的「已在播放中」守卫**静默吞掉**；在 DS 的收尾调用栈里重入开新对话本身也不稳。<br>`onFinished` 是**整队**的回调，只兑现一次（不是每段一次），同样「播完与被打断都会触发」；队列里有一段没播起来时整队中止、收场，也触发。 |
 | `stopAtConversationBoundary`（上一行的第五个参数，1.6.5+） | 每一段是否**播到会话边界即止**。默认 `false`，跟着跨会话链接一路播下去。传 `true` 则每段开播前给管理器架一道[会话围栏](#会话围栏)，流出这一段就停。围栏一次只圈当前这一段——圈住整个列表反而会让段间的链接无缝流过去、再被队列重播一次。 |
 | `void Stop()` | 停止。**只停由本组件播放的那段**（当前对话名需与 `ConversationName` 一致）。<br>1.6.4 起：**无条件中止连播队列**，且排在其余守卫之前——段间那一帧里 `IsPlaying` 已复位、对话也已结束，守卫会全部早退，不先清队列的话下一段会在一帧后凭空开播。 |
 | `string ConversationName { get; set; }` | 当前要播放的对话名。连播时它是**正在播的那一段**。 |

@@ -1,0 +1,227 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using Ale.Toolkit.Runtime;
+using PixelCrushers.DialogueSystem;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace Ale.VnFramework.Tests
+{
+    /// <summary>
+    /// 播放模式用例的最小演出环境：Dialogue System、<see cref="VnStoryManager"/> 与 <see cref="VnStoryPlayer"/>，
+    /// 对话 UI、资源加载器与音频后端都是假的，不依赖任何场景、预制体或样例。
+    /// </summary>
+    internal sealed class VnTestRig : IDisposable
+    {
+        private static int s_nextDatabaseId;
+
+        private readonly GameObject _root;
+        private readonly GameObject _playerObject;
+        private readonly IAssetLoader _originalLoader;
+        private readonly IVnAudioBackend _originalAudio;
+        private readonly DialogueDatabase _database;
+
+        public readonly VnStoryManager Manager;
+        public readonly VnStoryPlayer Player;
+        public readonly CanvasGroup UiGroup;
+        public readonly CanvasGroup MaskGroup;
+        public readonly SpriteRenderer Background;
+        public readonly FakeAssets Assets = new FakeAssets();
+        public readonly FakeAudio Audio = new FakeAudio();
+
+        /// <param name="conversations">剧情库。用 <see cref="Conversation"/> 造。</param>
+        public VnTestRig(params Conversation[] conversations)
+        {
+            _originalLoader = ToolkitAssets.Loader;
+            _originalAudio = VnStoryAudio.IsAvailable ? VnStoryAudio.Backend : null;
+            ToolkitAssets.Loader = Assets;
+            VnStoryAudio.Backend = Audio;
+
+            _database = ScriptableObject.CreateInstance<DialogueDatabase>();
+            _database.name = "VnTest" + s_nextDatabaseId++;
+            var template = Template.FromDefault();
+            _database.actors.Add(template.CreateActor(1, "Player", true));
+            _database.actors.Add(template.CreateActor(2, "Npc", false));
+            _database.conversations.AddRange(conversations);
+
+            // 先不激活：所有配置写好之后 Awake 才跑
+            _root = new GameObject("VnTestRig");
+            _root.SetActive(false);
+            UiGroup = Child<CanvasGroup>("Ui");
+            MaskGroup = Child<CanvasGroup>("Mask");
+            Background = Child<SpriteRenderer>("BackgroundCurrent");
+
+            var controller = _root.AddComponent<DialogueSystemController>();
+            controller.initialDatabase = _database;
+            controller.dontDestroyOnLoad = false;
+            controller.preloadResources = false;
+            controller.warmUpConversationController = DialogueSystemController.WarmUpMode.Off;
+            controller.includeSimStatus = true;
+            controller.displaySettings.subtitleSettings.continueButton = DisplaySettings.SubtitleSettings.ContinueButtonMode.Always;
+
+            Manager = _root.AddComponent<VnStoryManager>();
+            Set("uiCanvasGroup", UiGroup);
+            Set("srBackgroundCurrent", Background);
+            Set("srBackgroundLast", Child<SpriteRenderer>("BackgroundLast"));
+
+            var ui = Child<FakeDialogueUi>("DialogueUi");
+            _root.SetActive(true);
+            controller.dialogueUI = ui;
+
+            _playerObject = new GameObject("VnTestPlayer");
+            Player = _playerObject.AddComponent<VnStoryPlayer>();
+        }
+
+        public static bool IsActive => DialogueManager.isConversationActive;
+
+        /// <summary>正在播的会话名；没有对话在进行时为 null。</summary>
+        public static string Playing => IsActive ? DialogueManager.lastConversationStarted : null;
+
+        /// <summary>黑幕默认不配，要测的用例自己打开。</summary>
+        public void UseScreenMask(float timeout)
+        {
+            Set("screenMaskCanvasGroup", MaskGroup);
+            Set("screenMaskTimeout", timeout);
+        }
+
+        /// <summary>等价于玩家点一次「继续」。</summary>
+        public void Continue() => _root.BroadcastMessage("OnConversationContinueAll", SendMessageOptions.DontRequireReceiver);
+
+        public void Set(string field, object value) => FieldOf(field).SetValue(Manager, value);
+
+        public T Get<T>(string field) => (T)FieldOf(field).GetValue(Manager);
+
+        private static FieldInfo FieldOf(string name)
+            => typeof(VnStoryManager).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+               ?? throw new MissingFieldException(nameof(VnStoryManager), name);
+
+        private T Child<T>(string name) where T : Component
+        {
+            var child = new GameObject(name);
+            child.transform.SetParent(_root.transform, false);
+            return child.AddComponent<T>();
+        }
+
+        public void Dispose()
+        {
+            Object.DestroyImmediate(_playerObject);
+            Object.DestroyImmediate(_root);
+            Object.DestroyImmediate(_database);
+            ToolkitAssets.Loader = _originalLoader;
+            VnStoryAudio.Backend = _originalAudio;
+        }
+
+        /// <summary>造一段直线会话，节点编号从 1 起。</summary>
+        /// <param name="lines">每行的演出字段，按「字段名, 值」成对给；没有字段的行给空数组。</param>
+        public static Conversation Conversation(int id, string title, params string[][] lines)
+        {
+            var template = Template.FromDefault();
+            var conversation = template.CreateConversation(id, title);
+            conversation.ActorID = 1;
+            conversation.ConversantID = 2;
+            for (int i = 0; i <= lines.Length; i++)
+            {
+                var entry = template.CreateDialogueEntry(i, id, i == 0 ? "START" : "Line" + i);
+                entry.ActorID = 2;
+                entry.ConversantID = 1;
+                if (i > 0)
+                {
+                    entry.DialogueText = title + i;
+                    for (int f = 0; f < lines[i - 1].Length; f += 2)
+                        Field.SetValue(entry.fields, lines[i - 1][f], lines[i - 1][f + 1]);
+                }
+                if (i < lines.Length) entry.outgoingLinks.Add(new Link(id, i, id, i + 1));
+                conversation.dialogueEntries.Add(entry);
+            }
+            return conversation;
+        }
+
+        public static string[] Line(params string[] fields) => fields;
+    }
+
+    /// <summary>只负责存在的对话 UI。</summary>
+    internal sealed class FakeDialogueUi : MonoBehaviour, IDialogueUI
+    {
+#pragma warning disable 67
+        public event EventHandler<SelectedResponseEventArgs> SelectedResponseHandler;
+#pragma warning restore 67
+        public void Open() { }
+        public void Close() { }
+        public void ShowSubtitle(Subtitle subtitle) { }
+        public void HideSubtitle(Subtitle subtitle) { }
+        public void ShowResponses(Subtitle subtitle, Response[] responses, float timeout) { }
+        public void HideResponses() { }
+        public void ShowQTEIndicator(int index) { }
+        public void HideQTEIndicator(int index) { }
+        public void ShowAlert(string message, float duration) { }
+        public void HideAlert() { }
+    }
+
+    /// <summary>记录调用的音频后端。</summary>
+    internal sealed class FakeAudio : IVnAudioBackend, IVnAudioPlaybackInfo
+    {
+        /// <summary>按时间顺序的「动作 Key」，如 <c>play voice1</c>、<c>channel bgm1</c>、<c>stop voice1</c>。</summary>
+        public readonly List<string> Calls = new List<string>();
+        public readonly Dictionary<string, float> Pitch = new Dictionary<string, float>();
+
+        public void PlayWithChannel(EVnAudioCategory category, string channelName, string audioKey, float volume, float pitch)
+            => Calls.Add("channel " + audioKey);
+        public void StopWithChannel(EVnAudioCategory category, string channelName) => Calls.Add("stopchannel " + channelName);
+        public void Play(EVnAudioCategory category, string audioKey, float volume, float pitch)
+        {
+            Calls.Add("play " + audioKey);
+            Pitch[audioKey] = pitch;
+        }
+        public void Stop(EVnAudioCategory category, string audioKey) => Calls.Add("stop " + audioKey);
+        public bool IsPlaying(EVnAudioCategory category, string audioKey) => false;
+        public void SetPlaybackRate(EVnAudioCategory category, string audioKey, float rate) => Pitch[audioKey] = rate;
+    }
+
+    /// <summary>可控的资源加载器：记引用计数；<see cref="IsManual"/> 时由用例决定何时加载完。</summary>
+    internal sealed class FakeAssets : IAssetLoader
+    {
+        /// <summary>地址里含有这个键就返回对应资源（地址带文件夹与扩展名，用例只关心名字）。</summary>
+        public readonly Dictionary<string, Object> Available = new Dictionary<string, Object>();
+        public readonly Dictionary<string, int> RefCounts = new Dictionary<string, int>();
+        public bool IsManual;
+
+        private readonly List<KeyValuePair<string, Action>> _pending = new List<KeyValuePair<string, Action>>();
+
+        public int RefCount(string name)
+        {
+            int total = 0;
+            foreach (var kv in RefCounts) if (kv.Key.Contains(name)) total += kv.Value;
+            return total;
+        }
+
+        /// <summary>让所有（或名字匹配的）在途加载完成。</summary>
+        public void CompletePending(string name = "")
+        {
+            foreach (var kv in _pending.FindAll(p => p.Key.Contains(name)))
+            {
+                _pending.Remove(kv);
+                kv.Value();
+            }
+        }
+
+        public void LoadByAddress<T>(string address, GameObject owner, Action<T> onLoaded) where T : Object
+        {
+            Action finish = () =>
+            {
+                T asset = null;
+                foreach (var kv in Available) if (address.Contains(kv.Key)) asset = kv.Value as T;
+                if (asset) RefCounts[address] = (RefCounts.TryGetValue(address, out var count) ? count : 0) + 1;
+                onLoaded(asset);
+            };
+            if (IsManual) _pending.Add(new KeyValuePair<string, Action>(address, finish));
+            else finish();
+        }
+
+        public void ReleaseAddress(string address) => RefCounts[address]--;
+
+        public void Load<T>(AttributeValue value, int index, GameObject owner, Action<T> onLoaded) where T : Object => throw new NotSupportedException();
+        public void Load<T>(Object liveRef, string address, GameObject owner, Action<T> onLoaded) where T : Object => throw new NotSupportedException();
+        public void Release(GameObject owner) { }
+    }
+}

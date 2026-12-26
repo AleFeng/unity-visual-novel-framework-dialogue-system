@@ -111,7 +111,7 @@ namespace Ale.VnFramework
         /// <param name="conversationNamePlay">要播放的 剧情对话名称。</param>
         /// <param name="onFinished">这段对话<b>播放完成后</b>的回调，直通
         /// <see cref="VnStoryManager.StartVnStory"/>：由 Manager 按「结束的正是这段」认领，
-        /// 自然播完与中途停止都会触发。
+        /// 自然播完与中途停止都会触发；没播起来时不触发，可在调用后看 <see cref="IsPlaying"/>。
         /// <para>与本组件的 <see cref="OnPlayEnded"/> 是两条路：后者由 Dialogue System 的
         /// <c>conversationEnded</c> 驱动，面向 Inspector 配置；前者面向调用方按次传入。</para></param>
         /// <param name="autoStopOnFinished">播放完成后是否自动 <c>StopVnStory</c>（淡出 UI/背景），
@@ -159,9 +159,13 @@ namespace Ale.VnFramework
             // 订阅 结束事件，用于驱动 IsPlaying 与 OnPlayEnded
             Subscribe();
 
-            // 开始剧情对话
-            VnStoryManager.Instance.StartVnStory(conversationNamePlay, onFinished, autoStopOnFinished,
-                skipStartEntryConditions);
+            // 开始剧情对话。没播起来时原因已由管理器打过警告，IsPlaying 保持 false，之后仍可再播
+            if (!VnStoryManager.Instance.StartVnStory(conversationNamePlay, onFinished, autoStopOnFinished,
+                    skipStartEntryConditions))
+            {
+                Unsubscribe();
+                return;
+            }
 
             IsPlaying = true;
             onPlayStarted.Invoke();
@@ -228,7 +232,8 @@ namespace Ale.VnFramework
         /// <param name="conversationNamePlays">要依次播放的 剧情对话名称。空项会被跳过；
         /// 只有一段时等价于 <see cref="Play(string, Action, bool, bool)"/>。</param>
         /// <param name="onFinished"><b>整队</b>结束后的回调，只兑现一次。
-        /// <para>⚠️ 与单段一致：自然播完与中途停止（如宿主界面被关闭）<b>都会</b>触发，框架不区分这两者。</para></param>
+        /// <para>⚠️ 与单段一致：自然播完与中途停止（如宿主界面被关闭）<b>都会</b>触发，框架不区分这两者。
+        /// 队列里有一段没播起来时，整队就此中止，同样触发。</para></param>
         /// <param name="autoStopOnFinished">整队播完后是否自动 <c>StopVnStory</c>（淡出 UI/背景），默认 <c>true</c>。
         /// <para>只作用于最后一段；前面各段一律不收场，好让 UI 与背景留在场上等下一段接手。
         /// 于是「连播一队」与「播一段」的收尾表现完全一致。</para></param>
@@ -270,7 +275,11 @@ namespace Ale.VnFramework
                 _sequence.Clear();
                 ApplyConversationFence(only);
                 PlayInternal(only, onFinished, autoStopOnFinished, skipStartEntryConditions);
-                if (!IsPlaying) ClearSequence();
+                if (!IsPlaying)
+                {
+                    ClearSequence();
+                    onFinished?.Invoke();
+                }
                 return;
             }
 
@@ -297,9 +306,15 @@ namespace Ale.VnFramework
             PlayInternal(_sequence[_sequenceIndex], OnSequenceSegmentFinished,
                 isLast && _sequenceAutoStopOnFinished, _sequenceSkipStartEntryConditions);
 
-            // Play 有若干早退分支（管理器缺席、名称为空、已在播放中…）。没播起来就别把队列挂在那，
-            // 否则它永远等不到完成回调，IsPlayingSequence 会一直是 true。
-            if (!IsPlaying) ClearSequence();
+            if (IsPlaying) return;
+
+            // 没播起来（管理器缺席、会话名写错、入口条件不成立…）：整队中止。
+            // 不清队列的话它永远等不到完成回调，IsPlayingSequence 会一直是 true。
+            bool autoStop = _sequenceAutoStopOnFinished;
+            ClearSequence();
+            // 中间那几段是按「不收场」播的，上一段的画面还留在场上，要在这里收掉
+            if (autoStop && VnStoryManager.Instance) VnStoryManager.Instance.StopVnStory(false);
+            InvokeSequenceFinished();
         }
 
         /// <summary>

@@ -313,7 +313,23 @@ namespace Ale.VnFramework
         // 最后一句在收场淡出之前就变了样：头像消失、角色与背景先退场、特效撤掉。
         // 所以留在场上，等收场淡出走完（StopVnStory）或下一段开播（OnConversationStart）时再清。
         private bool _isStageClearPending;
-        
+
+        // 收场淡出进行中（StopVnStory 已调用、FinishStop 还没跑）。收尾动作放在字段里而不是只挂在淡出的回调上：
+        // 淡出途中又开新剧情时要当场收完，途中再次 StopVnStory 时要能把回调并进来。
+        private bool _isStopping;
+        // 这次收场是否要停掉 Dialogue System 的对话。
+        private bool _stopEndsConversation;
+        // 收场真正停妥后的回调。
+        private Action _onStopped;
+        // 正在由本类主动停对话，期间收到的 OnConversationEnd 先不兑现播完回调（见 StopStoryConversation）。
+        private bool _isStoppingConversation;
+        // 上面那段期间确实有对话结束，停完后要补兑现。
+        private bool _isFinishDeferred;
+        // 最近一次开播是否真的开始了：由 OnConversationStart 置位。
+        private bool _hasConversationStarted;
+        // 最近一次开播没播起来。开场黑幕据此揭幕，不去等一个不会出现的对话框。
+        private bool _isStartFailed;
+
         /// <summary>
         /// 开始 Vn故事系统
         /// </summary>
@@ -322,9 +338,10 @@ namespace Ale.VnFramework
         /// <para>⚠️ 自然播完与中途 <see cref="StopVnStory"/> <b>都会</b>触发——两者都经 Dialogue System
         /// 同一个 <c>OnConversationEnd</c> 收口，本框架不区分「播完」与「被打断」。
         /// 需要区分的话，在调用 StopVnStory 前自行置标记。</para>
-        /// <para>⚠️ 回调运行在 <c>ConversationController.Close()</c> 的广播里，此时 Dialogue System
+        /// <para>没播起来（返回 <c>false</c>）时<b>不会</b>触发。</para>
+        /// <para>⚠️ 自然播完时，回调运行在 <c>ConversationController.Close()</c> 的广播里，此时 Dialogue System
         /// 尚未走完收尾。在回调里直接开下一段对话是可行的（见 <paramref name="autoStopOnFinished"/>），
-        /// 但更重的重入操作建议自行延后一帧。</para></param>
+        /// 但更重的重入操作建议自行延后一帧。由 StopVnStory 停下的，回调在对话停妥之后才触发。</para></param>
         /// <param name="autoStopOnFinished">对话播放完成后是否自动调用 <see cref="StopVnStory"/>，默认 <c>true</c>。
         /// <para>传 <c>false</c> 用于「一段接一段连播」：UI 与背景留在场上，由调用方自行决定何时收场。</para>
         /// <para>1.8.2 起对话结束时不当场清场：最后一句的头像、角色、背景与音频留在场上，
@@ -339,9 +356,15 @@ namespace Ale.VnFramework
         /// 「剧情回顾」这类<b>准入已由外部判定</b>的场景——能不能看由存档/节点树说了算，
         /// 不该再受当前存档槽的选择变量影响。</para>
         /// <para>只影响入口这一步：开播之后各节点出边上的条件（含跨会话链接的分支选择）<b>照常求值</b>。</para></param>
-        public void StartVnStory(string conversationName = null, Action onFinished = null,
+        /// <returns>指定的对话是否真的开始了。<c>false</c> = 没播起来（名字不存在、入口条件不成立、
+        /// 或已有别的对话在进行），原因已打警告，为它淡入的对话框会收回。未指定对话名称时恒为 <c>true</c>。</returns>
+        public bool StartVnStory(string conversationName = null, Action onFinished = null,
             bool autoStopOnFinished = true, bool skipStartEntryConditions = false)
         {
+            // 上一次收场还在淡出：当场收完再开。否则旧对话还占着，Dialogue System 默认不打断它，新剧情会被拒播。
+            FinishStop();
+
+            bool isFadedInHere = !_isVnStoryStarted;
             // 会话级的淡入只做一次；重复调用时跳过，但不能连带把下面的「开始对话」也吞掉。
             // 一度是整个方法早退，于是：剧情自然播完后 _isVnStoryStarted 无人清除
             // （自然结束不经过 StopVnStory，VnStoryPlayer 也只翻自己的 IsPlaying），
@@ -363,8 +386,13 @@ namespace Ale.VnFramework
                 // 没有对话可等，onFinished 永远不会被触发。静默丢弃极难排查，故明确告警。
                 if (onFinished != null)
                     Debug.LogWarning("剧情演出 >> StartVnStory 未传入对话名称，onFinished 不会被触发。", this);
-                return;
+                return true;
             }
+
+            // 没播起来时要还原成原来的登记：正在进行的那段对话还等着它的回调
+            var previousConversation = _pendingFinishConversation;
+            var previousOnFinished = _onStoryFinished;
+            var previousAutoStop = _autoStopOnFinished;
 
             // 上一次登记的回调还没兑现就被顶掉：多半是漏了停止、或重复调用。告警但不阻断。
             if (_onStoryFinished != null)
@@ -376,7 +404,32 @@ namespace Ale.VnFramework
             _autoStopOnFinished = autoStopOnFinished;
 
             // 开始 指定的对话演出
+            _hasConversationStarted = false;
             StartStoryConversation(conversationName, skipStartEntryConditions);
+            _isStartFailed = !_hasConversationStarted;
+            if (!_isStartFailed) return true;
+
+            // Dialogue System 播不起来时直接返回、不发任何消息。不在这里收拾的话，
+            // 空对话框会一直挡在屏幕上，登记的回调也永远等不到。
+            _pendingFinishConversation = previousConversation;
+            _onStoryFinished = previousOnFinished;
+            _autoStopOnFinished = previousAutoStop;
+            Debug.LogWarning($"剧情演出 >> '{conversationName}' 没有播起来：{DescribeStartFailure(conversationName)}", this);
+
+            // 只收演出，不停对话：此刻若有对话在进行，那是别处启动的
+            if (isFadedInHere || autoStopOnFinished && !DialogueManager.IsConversationActive) StopVnStory(false);
+            return false;
+        }
+
+        private static string DescribeStartFailure(string conversationName)
+        {
+            if (DialogueManager.IsConversationActive)
+                return $"'{DialogueManager.lastConversationStarted}' 还在进行，Dialogue System 没有开启打断。";
+
+            var database = DialogueManager.hasInstance ? DialogueManager.masterDatabase : null;
+            return database == null || database.GetConversation(conversationName) == null
+                ? "剧情库里没有这个会话，请检查名称。"
+                : "没有可播的首句，多半是首句的条件不成立。准入已由外部判定时可传 skipStartEntryConditions。";
         }
         
         /// <summary>
@@ -388,9 +441,15 @@ namespace Ale.VnFramework
         /// <param name="clearAllData">清除 所有数据</param>
         /// <param name="onComplete">收场<b>真正完成</b>后的回调：对话已停、UI 已淡到全透明。
         /// <para>本来就没在演出时立刻兑现——「已经是收场状态」也是一种完成，
-        /// 否则等它的调用方会挂在那儿等一个永远不来的信号。</para></param>
+        /// 否则等它的调用方会挂在那儿等一个永远不来的信号。上一次收场还在淡出时并进那一次，等它停妥。</para></param>
         public void StopVnStory(bool clearAllData = true, Action onComplete = null)
         {
+            if (_isStopping)
+            {
+                _stopEndsConversation |= clearAllData;
+                _onStopped += onComplete;
+                return;
+            }
             if (!_isVnStoryStarted)
             {
                 ClearStageIfPending();
@@ -398,39 +457,53 @@ namespace Ale.VnFramework
                 return;
             }
             _isVnStoryStarted = false;
-            
-            // 淡出 UI
-            FadeOutUI(() =>
-            {
-                if (clearAllData)
-                {
-                    // 停止 当前的对话演出。
-                    StopStoryConversation();
-                }
+            _isStopping = true;
+            _stopEndsConversation = clearAllData;
+            _onStopped = onComplete;
 
-                // UI 已经淡完，对话结束时留在场上的演出资源到此才清（上一行停对话发出的 OnConversationEnd 也只是登记清场）
-                ClearStageIfPending();
-
-                // 围栏撑到这里才撤：本方法只是**开始**收场，对话要等淡出结束才真正停。
-                // 若在方法开头就撤，这半秒里玩家再点几下，后续那些行就成了「没围栏」的
-                // 普通行——会被播出来、也会被宿主记进已读与解锁。围栏留到最后一刻，
-                // 这段窗口里的行才会继续被 OnConversationLine 挡在门外。
-                ClearConversationFence();
-
-                // 收场到此为止才算走完。演出黑幕等的就是这一刻——早一步揭幕，
-                // 玩家会看见对话框还剩半截透明度浮在下一层界面上。
-                onComplete?.Invoke();
-            });
             // 淡出 背景
             FadeOutBackground();
             // 淡出 角色、特效
             FadeOutActorsAndEffects();
+            // 淡出 UI。放在最后：没有可淡的东西时它会当场回调
+            FadeOutUI(FinishStop);
+        }
+
+        /// <summary>
+        /// 收场的收尾：淡出走完时执行；淡出途中又开新剧情时由 <see cref="StartVnStory"/> 提前执行。只会执行一次。
+        /// </summary>
+        private void FinishStop()
+        {
+            if (!_isStopping) return;
+            _isStopping = false;
+            var onStopped = _onStopped;
+            _onStopped = null;
+
+            // 停止 当前的对话演出。
+            bool isConversationEnded = _stopEndsConversation && StopStoryConversation();
+
+            // UI 已经淡完，对话结束时留在场上的演出资源到此才清（上一行停对话发出的 OnConversationEnd 也只是登记清场）
+            ClearStageIfPending();
+
+            // 围栏撑到这里才撤：StopVnStory 只是**开始**收场，对话要等淡出结束才真正停。
+            // 若在一开始就撤，这半秒里玩家再点几下，后续那些行就成了「没围栏」的
+            // 普通行——会被播出来、也会被宿主记进已读与解锁。围栏留到最后一刻，
+            // 这段窗口里的行才会继续被 OnConversationLine 挡在门外。
+            ClearConversationFence();
+
+            // 播完回调放在清场与撤围栏之后：宿主可能在里面直接开下一段，不能再被上面几步误伤
+            if (isConversationEnded) HandleStoryConversationFinished();
+
+            // 收场到此为止才算走完。演出黑幕等的就是这一刻——早一步揭幕，
+            // 玩家会看见对话框还剩半截透明度浮在下一层界面上。
+            onStopped?.Invoke();
         }
 
         /// <summary>
         /// 立即终止剧情演出：宿主回标题、读档这类「整局作废」的时刻用，当帧收拾干净。
         /// <list type="bullet">
-        ///   <item>作废 <see cref="StartVnStory"/> 登记的播完回调（<c>onFinished</c> 与自动收场）——不会被触发。</item>
+        ///   <item>作废 <see cref="StartVnStory"/> 登记的播完回调（<c>onFinished</c> 与自动收场），
+        ///         以及还没兑现的 <see cref="StopVnStory"/> 回调——都不会被触发。</item>
         ///   <item>停掉黑幕转场（转场回调不再兑现），揭掉黑幕。</item>
         ///   <item>停掉 Dialogue System 正在进行的对话（照常派发 <c>OnConversationEnd</c>），撤会话围栏。</item>
         ///   <item>对话框立刻透明、不挡点击（不淡出），清舞台（头像、背景、角色与特效、音频），隐藏 UI 的恢复显示。</item>
@@ -446,6 +519,8 @@ namespace Ale.VnFramework
             _pendingFinishConversation = null;
             _onStoryFinished = null;
             _autoStopOnFinished = true;
+            _isStopping = false;
+            _onStopped = null;
 
             // 黑幕转场：停协程（开播 / 收场的回调都不再兑现），揭掉黑幕
             StopScreenMaskRoutine();
@@ -533,12 +608,17 @@ namespace Ale.VnFramework
         }
         
         /// <summary>
-        /// 停止 当前对话。
+        /// 停止 当前对话。期间收到的「对话结束」不当场兑现播完回调：<c>DialogueManager.StopConversation</c>
+        /// 在广播结束消息之后还会把当前会话控制器置空，宿主若在回调里开了下一段，那段会当场变成没人管的孤儿。
         /// </summary>
-        private void StopStoryConversation()
+        /// <returns>是否有对话因此结束。为 <c>true</c> 时由调用方补调 <see cref="HandleStoryConversationFinished"/>。</returns>
+        private bool StopStoryConversation()
         {
-            // 停止当前对话
-            DialogueManager.StopConversation();
+            _isStoppingConversation = true;
+            _isFinishDeferred = false;
+            try { DialogueManager.StopConversation(); }
+            finally { _isStoppingConversation = false; }
+            return _isFinishDeferred;
         }
         
         /// <summary>
@@ -576,6 +656,8 @@ namespace Ale.VnFramework
         [Preserve]
         public virtual void OnConversationStart(Transform actor)
         {
+            _hasConversationStarted = true;
+
             // 上一段结束时留在场上的演出资源，赶在新一段的首行之前清掉：首行在本消息之后才处理，
             // 新一段的角色 / 背景不会被误清。
             ClearStageIfPending();
@@ -609,7 +691,8 @@ namespace Ale.VnFramework
 
             // 播放完成收尾：触发 StartVnStory 登记的回调，并按需自动收场。
             // 回调里若接着播下一段，清场在新一段的 OnConversationStart 里先做完，新一段的角色 / 背景不受影响。
-            HandleStoryConversationFinished();
+            if (_isStoppingConversation) _isFinishDeferred = true;
+            else HandleStoryConversationFinished();
         }
 
         /// <summary>
@@ -789,6 +872,8 @@ namespace Ale.VnFramework
             // 淡入 UI
             if (uiCanvasGroup)
             {
+                // 打断在途的淡出：同一目标上先起的补间照样会走完并触发回调
+                VnTween.Kill(uiCanvasGroup);
                 // 淡入动画
                 VnTween.FadeCanvasGroup(uiCanvasGroup, 1f, 0.5f, unscaled: false, onComplete: () =>
                 {
@@ -819,7 +904,11 @@ namespace Ale.VnFramework
         /// <param name="onComplete"></param>
         private void FadeOutUI(Action onComplete)
         {
-            if (_isUiFadeIn == false) return; // 已经是淡出状态则不重复执行
+            if (_isUiFadeIn == false) // 已经是淡出状态则不重复执行
+            {
+                onComplete?.Invoke();
+                return;
+            }
             _isUiFadeIn = false;
             _isUiFadeInCompleted = false;
             
@@ -830,6 +919,8 @@ namespace Ale.VnFramework
                 // uiCanvasGroup不可用
                 uiCanvasGroup.interactable = false; // 不可交互
                 uiCanvasGroup.blocksRaycasts = false; // 不接收射线
+                // 打断在途的淡入，否则它走完时会把上面两项改回去，留下一张看不见却拦着点击的对话框
+                VnTween.Kill(uiCanvasGroup);
                 // 淡出动画
                 VnTween.FadeCanvasGroup(uiCanvasGroup, 0f, 0.5f, unscaled: false, onComplete: () =>
                 {
@@ -1103,6 +1194,8 @@ namespace Ale.VnFramework
         {
             yield return FadeScreenMaskRoutine(1f);
 
+            _isStartFailed = false;
+
             // 全黑了才开播：Dialogue System 的加载与亮相全程被遮住。
             InvokeScreenMaskCallback(onBlackout, "开场");
 
@@ -1181,7 +1274,8 @@ namespace Ale.VnFramework
         // 是为了让 CodeDom 之类的老编译器也能吃下这段（工程里的 execute_code 走的就是 C# 6）。
         private bool IsStoryPresentationReadyCheck()
         {
-            return IsStoryPresentationReady;
+            // 没播起来就没有可等的，立刻揭幕
+            return IsStoryPresentationReady || _isStartFailed;
         }
 
         /// <summary>
@@ -2433,6 +2527,10 @@ namespace Ale.VnFramework
                 UnloadLastBackground();
                 return;
             }
+
+            // 背景要显示出来了：连播换段时 ClearAllBackground 把它记成了「已淡出」，
+            // 不改回来的话收场的 FadeOutBackground 会早退，背景要等对话框淡完才退场。
+            if (_isVnStoryStarted) _isBackgroundFadeIn = true;
 
             // 启动协程，设置背景图像。
             // 存句柄并先停掉在途的那条：跳过 / 快进时（VN 的常态）行推进得比 backgroundFadeDuration 快，
@@ -3747,6 +3845,8 @@ namespace Ale.VnFramework
         /// </summary>
         public void SetConversationFence(IList<string> conversationNames)
         {
+            // 上一次收场的收尾会撤围栏：还没做的话先做完，免得过会儿把新架的这道一起撤掉
+            FinishStop();
             _conversationFence.Clear();
             if (conversationNames == null) return;
             for (int i = 0; i < conversationNames.Count; i++)
