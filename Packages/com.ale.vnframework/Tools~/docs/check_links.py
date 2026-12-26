@@ -30,7 +30,7 @@ import sys
 import unicodedata
 from urllib.parse import unquote
 
-SKIP_DIRS = {".git", "Library", "Temp", "obj", "Logs", "node_modules", "Live2D", "PluginsIgnore"}
+SKIP_DIRS = {".git", "Library", "Temp", "obj", "Logs", "node_modules", "PluginsIgnore"}
 
 # 变体选择符：GitHub 不会把它从 slug 里去掉，emoji 本体却会被去掉。
 VARIATION_SELECTOR = "️"
