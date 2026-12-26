@@ -3,7 +3,12 @@
     "rootNamespace": "Ale.VnFramework.Tests",
     "references": [
         "Ale.VnFramework",
-        "Ale.Toolkit.Runtime"
+        "Ale.VnFramework.StoryCheck.Editor",
+        "Ale.Toolkit.Runtime",
+        "Ale.AnimSimulatorSystem",
+        "PixelCrushers",
+        "DialogueSystem",
+        "Fs.GameFramework.Common.AudioSystem"
     ],
     "includePlatforms": [
         "Editor"

@@ -1,0 +1,26 @@
+{
+    "name": "Ale.VnFramework.StoryCheck.Editor",
+    "rootNamespace": "Ale.VnFramework.Editor.StoryCheck",
+    "references": [
+        "Ale.VnFramework",
+        "Ale.VnFramework.Editor",
+        "Ale.Toolkit.Runtime",
+        "Ale.Toolkit.Editor",
+        "Ale.AnimSimulatorSystem",
+        "PixelCrushers",
+        "DialogueSystem",
+        "DialogueSystemEditor",
+        "Fs.GameFramework.Common.AudioSystem"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

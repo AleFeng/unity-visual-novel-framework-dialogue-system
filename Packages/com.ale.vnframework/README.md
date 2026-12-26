@@ -677,6 +677,28 @@ playback.StateChanged += RefreshMyIcons;
 
 ---
 
+## 剧本检查
+
+1.12.0 起。菜单 `Tools > Ale Toolkit > VN Framework > Check Story`，选好管理器与剧情库点「检查」，不用播放就能查出写错的地方，点一条跳到剧本编辑器里的那个节点。只读，不改剧本。
+
+| 查什么 | 例子 |
+| --- | --- |
+| 字段名写错 | `Actor1Postion`。运行时没有任何提示，只是不生效 |
+| 资源找不到 | 背景、角色、特效、头像在管理器配的路径下没有这个名字 |
+| 参数认不出 | 位置里写了字母、段数写多了 |
+| 动画状态不存在 | `DialogueHeadAnim` / `Actor1Anim` 写的状态名，预制体的动画播放器上没有 |
+| 音频 Key 不存在 | 启用 `VNS_FS_GAMEFRAMEWORK` 且项目里有 Fs 音频库时才查 |
+| 链接与变量 | 指向不存在的节点、没有任何链接指向的节点、条件或脚本里用了没声明的变量 |
+
+- 字段标题与资源路径以所选管理器的配置为准，改过标题的项目不用另外设置。
+- **自定义字段不会误报**：只有和已知标题很像时才报。确实是自己加的，填进「忽略的字段」。
+- 只写动画、没写预制体的句子，按本会话在同一个槽位用过的预制体来查；有一个查不了（没挂动画播放器、动画后端没启用）就不下结论。
+- 只看剧本里写了什么：宿主代码里用 Lua 声明的变量、运行时拼出来的内容查不到。
+
+要接进自己的自检或出包流程，调用 `VnStoryChecker.Check`，见 [API](#vnstorychecker)。Dialogue System 自带的 Database 标签页另有检查 Sequence 语法等功能，可以配合使用。
+
+---
+
 ## 目录结构
 
 ```
@@ -687,6 +709,8 @@ com.ale.vnframework/
 │   │                            预制体生命周期、全局变量、玩法扩展点、
 │   │                            会话围栏、演出黑幕
 │   ├── VnStoryPlayer.cs         剧情启停：按对话名启停、多段连播、自动播放时机（≠ 逐句自动推进）
+│   ├── VnStoryReplay.cs         剧情回放：播完或中途退出后还原已读、变量与对话历史
+│   ├── EVnStoryEndReason.cs     演出停妥的原因：播完 / 被围栏拦停 / 被停掉 / 被作废
 │   ├── VnActorAnimator.cs       角色动画对接层（→ AnimatorBase，就绪门控）
 │   ├── VnResponseButton.cs      分支选项按钮（已读 / 未读态）
 │   ├── Audio/                   可替换的音频后端
@@ -710,6 +734,8 @@ com.ale.vnframework/
 │   │   ├── VnBacklogItem.cs     面板里的一条
 │   │   ├── VnPlaybackSaveData.cs 存档 DTO
 │   │   ├── VnPlaybackButton.cs  按钮视图：开/关图切换、快进长按
+│   │   ├── VnPlaybackSelectable.cs 让播放按钮能被键盘、手柄选中
+│   │   ├── VnUiFocus.cs         焦点的占用与归还（内部）
 │   │   └── VnUiHider.cs         隐藏UI + 运行时自建的全屏点击捕获器（独立画布；对话画布被挂进别的画布时建在它旁边）
 │   └── Condition/               Toolkit 条件系统接入（独立程序集，按 toolkit 版本自动门控）
 │       ├── Ale.VnFramework.Condition.asmdef
@@ -734,14 +760,17 @@ com.ale.vnframework/
 │   ├── Addressables/                 样例条目一键登记
 │   │   ├── Ale.VnFramework.Addressables.Editor.asmdef
 │   │   │                        ATK_ADDRESSABLE + VNS_HAS_ADDRESSABLES 双重门控
-│   │   └── VnFrameworkDemoAddressables.cs  经静态 Action 钩子注入欢迎窗口
+│   │   ├── VnFrameworkDemoAddressables.cs  经静态 Action 钩子注入欢迎窗口
+│   │   └── VnStoryCheckAddressables.cs     让剧本检查按地址找得到可寻址资源
+│   ├── StoryCheck/                   剧本检查：窗口与可供宿主调用的 VnStoryChecker
+│   │   └── Ale.VnFramework.StoryCheck.Editor.asmdef
 │   ├── Condition/                    条件函数登记资产的生成与自动同步
 │   │   ├── Ale.VnFramework.Condition.Editor.asmdef
 │   │   └── VnConditionLuaFunctionInfoGenerator.cs
 │   │                            菜单首次创建（征得同意）+ DidReloadScripts 同步
 │   └── L10n/                         编辑器界面的英 / 日译表
 ├── Tests/
-│   ├── Editor/                  EditMode 测试：已读记录编解码、剧本参数解析
+│   ├── Editor/                  EditMode 测试：已读记录编解码、剧本参数解析、剧本检查
 │   └── PlayMode/                PlayMode 测试：演出流程。VnTestRig 用假的 UI / 资源 / 音频搭最小环境
 ├── Docs~/                       Unity 不导入（~ 后缀）
 │   ├── Setup/PixelCrushers/     ⚠ Dialogue System 的 asmdef 副本与说明
@@ -1275,3 +1304,35 @@ public static class VnConditionNaming
 
 命名规则的唯一出处，运行时桥与编辑器生成器共用。一般只在写工具、需要由判定器 Key 反推
 Lua 函数名时才用得到。
+
+### `VnStoryChecker`
+
+编辑器程序集 `Ale.VnFramework.StoryCheck.Editor`，1.12.0 起。
+
+```csharp
+namespace Ale.VnFramework.Editor.StoryCheck
+
+public static class VnStoryChecker
+{
+    // manager 传预制体或场景里的都行；ignoredFields 是不必再报的自定义字段名，可空
+    public static List<VnStoryIssue> Check(DialogueDatabase database, VnStoryManager manager,
+                                           ICollection<string> ignoredFields = null);
+    // 资源地址 → 资产路径。启用 Addressables 时由框架登记；自己有一套地址规则的可以换掉
+    public static Func<Dictionary<string, string>> CollectAddresses;
+}
+
+public sealed class VnStoryIssue
+{
+    public readonly Conversation  Conversation;
+    public readonly DialogueEntry Entry;
+    public readonly string        FieldTitle;   // 与字段无关的问题（链接等）为空字符串
+    public readonly string        Message;      // 随编辑器界面语言
+}
+```
+
+出包前拦一道：
+
+```csharp
+var issues = VnStoryChecker.Check(database, managerPrefab);
+if (issues.Count > 0) throw new BuildFailedException(string.Join("\n", issues));
+```

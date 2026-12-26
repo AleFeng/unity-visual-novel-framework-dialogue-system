@@ -84,6 +84,7 @@ Dialogue System 把「说什么、跳到哪」解决得很好，但「这句话�
 | 播放控制 | 右下角一排按钮：**自动播放**（一句演完自动进下一句，等打字机 + 语音都结束）、**播放速度** 1x/2x/3x、**快进**（长按倍速，打字机默认 30x、补间 / 动画 / 粒子 / 语音默认 10x，两条独立可配）、**跳到下一个选项**、**新对话停止**（快进遇未读行自动中止）、**隐藏 UI**、**对话历史**（回看与重听语音）。见[播放控制](Packages/com.ale.vnframework/README.md#播放控制)。 |
 | 已读记录与存档 | 已读判定复用 Dialogue System 的 `SimStatus`，持久化用自研位图编码（每节点 2 bit，1 万行约 2.4–4.4 KB，DS 自带格式同规模 60–80 KB）。经 `GetSaveData` / `LoadSaveData` / `ResetAll` 交给宿主存档系统，本包不落盘。 |
 | 资源加载可选 Addressables | 经 `ToolkitAssets` 统一入口：开启 `ATK_ADDRESSABLE` 走 Addressables 异步加载与句柄回收，否则回落 `Resources`。 |
+| 剧本检查 | 编辑器窗口一键查出写错的字段名、找不到的资源、认不出的参数、不存在的动画状态与音频 Key、断开的链接，点一条跳到对应节点。见[剧本检查](Packages/com.ale.vnframework/README.md#剧本检查)。 |
 | 玩法系统扩展点 | `RegisterGameplaySystem(fieldTitle, callback)` 让任意自定义系统按字段标题接管演出流程；`RegisterVariableGetter` 同步宿主变量到 Lua。 |
 
 ### 核心组件
@@ -383,6 +384,7 @@ Packages/com.ale.vnframework/        ← 包根
 │   ├── VnFrameworkDefineChecker.cs   启动时按需弹窗 + 宏与运行时一致性告警（不改写宏）
 │   ├── VnFrameworkEditorPrefs.cs
 │   ├── Addressables/                 样例条目一键登记（ATK_ADDRESSABLE 门控的独立程序集）
+│   ├── StoryCheck/                   剧本检查窗口与检查方法
 │   ├── Condition/                    条件函数登记资产的生成与自动同步
 │   └── L10n/                         编辑器界面的英 / 日译表
 ├── Docs~/                       Unity 不导入（~ 后缀）

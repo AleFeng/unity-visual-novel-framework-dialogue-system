@@ -14,5 +14,8 @@ namespace Ale.VnFramework.Editor
 
         /// <summary>欢迎窗口本会话是否已显示过（SessionState 键，重启 Unity 后重置）。</summary>
         public const string WelcomeShownThisSession = "VNF_WelcomeShownThisSession";
+
+        /// <summary>剧本检查窗口里填的「忽略的字段」（EditorPrefs，每人自定，逗号分隔）。</summary>
+        public const string StoryCheckIgnoredFields = "VNF_StoryCheckIgnoredFields";
     }
 }

@@ -3,6 +3,7 @@
     "rootNamespace": "Ale.VnFramework.Editor.AddressableSupport",
     "references": [
         "Ale.VnFramework.Editor",
+        "Ale.VnFramework.StoryCheck.Editor",
         "Ale.Toolkit.Editor",
         "Unity.Addressables",
         "Unity.Addressables.Editor",
