@@ -50,8 +50,19 @@ namespace Ale.VnFramework
             if (canvas && !_hostCanvases.Contains(canvas)) _hostCanvases.Add(canvas);
         }
 
-        /// <summary>取消注册。</summary>
-        public bool UnregisterCanvas(Canvas canvas) => _hostCanvases.Remove(canvas);
+        /// <summary>取消注册。正隐藏着的话，这块画布当场还原成隐藏前的样子。</summary>
+        public bool UnregisterCanvas(Canvas canvas)
+        {
+            if (!_hostCanvases.Remove(canvas)) return false;
+
+            int index = _hidden.FindIndex(kv => kv.Key == canvas);
+            if (index >= 0)
+            {
+                if (canvas) canvas.enabled = _hidden[index].Value;
+                _hidden.RemoveAt(index);
+            }
+            return true;
+        }
 
         /// <summary>切换隐藏 / 显示。</summary>
         public void Toggle()

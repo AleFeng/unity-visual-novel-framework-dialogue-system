@@ -49,11 +49,32 @@ namespace Ale.VnFramework
         /// </summary>
         private static AudioManager Manager => AudioManager.Instance ? AudioManager.Instance : null;
 
+        /// <summary>
+        /// 剧本没写音调时沿用音频库条目自己的音调，写了以剧本为准。
+        ///
+        /// <para>框架传来的 1 就是“没写”；Fs 却把传入的 1 当作“强制原速”，会盖掉条目的音调，要在这里换算。
+        /// 语音的值已经乘过演出倍率，与倍率相等即为没写。</para>
+        /// </summary>
+        private static float EntryOrScriptPitch(AudioManager manager, EVnAudioCategory category, string audioKey, float pitch)
+        {
+            float rate = category == EVnAudioCategory.Voice ? VnPlaybackRate.Playback : 1f;
+            if (!Mathf.Approximately(pitch, rate) || manager.AudioLibraryArray == null) return pitch;
+
+            foreach (var library in manager.AudioLibraryArray)
+            {
+                if (!library) continue;
+                foreach (var group in library.GetAudioGroups())
+                    foreach (var entry in group.GetEntries())
+                        if (entry.Key == audioKey) return entry.AudioSourceConfig.Pitch * rate;
+            }
+            return pitch;
+        }
+
         // 只传这四个参数，后端的 fadeDuration / replaySameOne / playIntervalMin 保持其默认值。
         public void PlayWithChannel(EVnAudioCategory category, string channelName, string audioKey, float volume, float pitch)
         {
             var manager = Manager;
-            if (manager) manager.PlayWithChannel(channelName, audioKey, volume, pitch);
+            if (manager) manager.PlayWithChannel(channelName, audioKey, volume, EntryOrScriptPitch(manager, category, audioKey, pitch));
         }
 
         public void StopWithChannel(EVnAudioCategory category, string channelName)
@@ -65,7 +86,7 @@ namespace Ale.VnFramework
         public void Play(EVnAudioCategory category, string audioKey, float volume, float pitch)
         {
             var manager = Manager;
-            if (manager) manager.Play(audioKey, volume, pitch);
+            if (manager) manager.Play(audioKey, volume, EntryOrScriptPitch(manager, category, audioKey, pitch));
         }
 
         public void Stop(EVnAudioCategory category, string audioKey)
@@ -91,7 +112,7 @@ namespace Ale.VnFramework
         public void SetPlaybackRate(EVnAudioCategory category, string audioKey, float rate)
         {
             var manager = Manager;
-            if (manager) manager.SetPitch(audioKey, rate);
+            if (manager) manager.SetPitch(audioKey, EntryOrScriptPitch(manager, category, audioKey, rate));
         }
         #endregion
 

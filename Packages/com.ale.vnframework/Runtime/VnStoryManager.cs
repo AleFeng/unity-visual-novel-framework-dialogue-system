@@ -1980,6 +1980,8 @@ namespace Ale.VnFramework
 
         // 当前头像预制体的加载数据。assetAddress 为空表示当前没有加载任何头像预制体。
         private FActorPrefabLoadData _dialogueHeadPrefabLoadData;
+        // 当前（或正在加载的）头像预制体的名称，剧本里只写了动画的句子靠它认出要改的是谁。没有头像时为 null。
+        private string _dialogueHeadPrefabName;
         // 延迟显示的补间句柄。卸载时必须 Kill——否则实例已经销毁，回调还会去初始化一个空引用。
         private ToolkitTweenHandle _dialogueHeadPrefabDelayTween;
         // 头像最近一次加载 / 卸载请求的序号。加载回来时序号已变即视为过期，丢弃结果（原因同 _actorSlotRequestSerial）。
@@ -2000,6 +2002,13 @@ namespace Ale.VnFramework
         private void OnConversationLineDialogueHeadPrefabChange(Subtitle subtitle)
         {
             var headPrefabParam = Field.LookupValue(subtitle.dialogueEntry.fields, dialogueHeadPrefabFieldTitle);
+            var headAnimParam = Field.LookupValue(subtitle.dialogueEntry.fields, dialogueHeadAnimFieldTitle);
+            var dialogueHead = Field.LookupValue(subtitle.dialogueEntry.fields, dialogueHeadFieldTitle);
+
+            // 只写了动画：等于把场上那个头像预制体再写一遍，换表情不必逐句重写预制体。
+            // 本行改用图片头像时不算；场上没有头像时名称为 null，照常跳过。
+            if (headPrefabParam == null && headAnimParam != null && string.IsNullOrEmpty(dialogueHead))
+                headPrefabParam = _dialogueHeadPrefabName;
 
             // 节点上没有这个字段：本行不由预制体头像接管，整段跳过，头像交给 DialogueHead 那一路。
             // 判据与其它演出字段一致——Field.LookupValue 对**缺失**字段返回 null，对**空值**字段返回 ""。
@@ -2019,7 +2028,6 @@ namespace Ale.VnFramework
             // ⚠️ 清的是**绑定**，而不是直接 SetGameObjectActive(portraitImage, false)：
             // 面板自己在 StandardUISubtitlePanel.SetPortraitImage 里按 `sprite != null` 管 Image 的显隐，
             // 直接改激活状态会在下一次 SetContent 时被它覆盖回来。
-            var dialogueHead = Field.LookupValue(subtitle.dialogueEntry.fields, dialogueHeadFieldTitle);
             var speakerName = subtitle.speakerInfo != null ? subtitle.speakerInfo.nameInDatabase : null;
             if (string.IsNullOrEmpty(dialogueHead) && !string.IsNullOrEmpty(speakerName))
                 SetDialogueHeadImage(null, speakerName);
@@ -2042,9 +2050,6 @@ namespace Ale.VnFramework
 #else
             var headAssetPrefabAddress = headAssetPrefab;
 #endif
-            // 获取 头像动画组
-            var headAnimParam = Field.LookupValue(subtitle.dialogueEntry.fields, dialogueHeadAnimFieldTitle);
-
             LoadDialogueHeadPrefab(headAssetPrefab, headAssetPrefabAddress, anchor, headAnimParam, delay);
         }
 
@@ -2109,6 +2114,7 @@ namespace Ale.VnFramework
 
             // 换人了：先卸载旧的，再加载新的
             UnloadDialogueHeadPrefab();
+            _dialogueHeadPrefabName = headAssetPrefab;
 
             LogVerbose($"剧情演出 >> 加载头像预制体 '{headAssetPrefab}'。");
 
@@ -2121,6 +2127,7 @@ namespace Ale.VnFramework
                     // 加载失败这里**不能**调 UnloadAsset：LoadAsset 在失败路径上既没入缓存也没加计数
                     // （见 LoadAsset 的回调），补一次卸载会把别人的计数扣掉。
                     Debug.LogWarning($"剧情演出 >> 头像预制体 '{headAssetPrefab}' 加载失败。请检查名称是否正确。");
+                    if (requestSerial == _dialogueHeadPrefabRequestSerial) _dialogueHeadPrefabName = null;
                     return;
                 }
 
@@ -2248,6 +2255,7 @@ namespace Ale.VnFramework
             _dialogueHeadPrefabDelayTween.Kill();
             // 作废在途的加载：还没加载回来时下面的记录是空的，会直接返回
             _dialogueHeadPrefabRequestSerial++;
+            _dialogueHeadPrefabName = null;
 
             var loadData = _dialogueHeadPrefabLoadData;
             if (string.IsNullOrEmpty(loadData.AssetAddress)) return;
@@ -3578,10 +3586,11 @@ namespace Ale.VnFramework
 
         #region 游戏玩法注册
         // Key=Fields的Title名称, Value=玩法系统的回调方法
-        private readonly Dictionary<string, Action<string>> _gameplaySystemRegistry = new Dictionary<string, Action<string>>();
+        private readonly Dictionary<string, (Action<string> callback, bool isEveryLine)> _gameplaySystemRegistry =
+            new Dictionary<string, (Action<string> callback, bool isEveryLine)>();
         // 遍历用的快照缓冲。回调是宿主代码，可能在其中增删注册项，不能直接对字典 foreach。
-        private readonly List<KeyValuePair<string, Action<string>>> _gameplaySystemScratch =
-            new List<KeyValuePair<string, Action<string>>>();
+        private readonly List<KeyValuePair<string, (Action<string> callback, bool isEveryLine)>> _gameplaySystemScratch =
+            new List<KeyValuePair<string, (Action<string> callback, bool isEveryLine)>>();
 
         /// <summary>
         /// 注册 玩法系统。
@@ -3591,6 +3600,16 @@ namespace Ale.VnFramework
         /// <param name="fieldTitle">Fields的Title名称</param>
         /// <param name="callback">玩法系统的回调方法（传参为string，具体参数类型由玩法系统自行解析）</param>
         public void RegisterGameplaySystem(string fieldTitle, Action<string> callback)
+            => RegisterGameplaySystem(fieldTitle, callback, false);
+
+        /// <summary>
+        /// 注册 玩法系统，可选择每句都回调。适合“写了就做、写空值就停、没写就收起”这类要区分三种情形的玩法。
+        /// </summary>
+        /// <param name="fieldTitle">Fields的Title名称</param>
+        /// <param name="callback">玩法系统的回调方法</param>
+        /// <param name="isEveryLine">为 <c>true</c> 时每句对话都回调：这句没写该字段时传 <c>null</c>，写了空值时传空字符串。
+        /// 为 <c>false</c> 时只在值非空时回调。</param>
+        public void RegisterGameplaySystem(string fieldTitle, Action<string> callback, bool isEveryLine)
         {
             if (string.IsNullOrEmpty(fieldTitle))
             {
@@ -3606,11 +3625,11 @@ namespace Ale.VnFramework
             if (_gameplaySystemRegistry.ContainsKey(fieldTitle))
             {
                 Debug.LogWarning($"[VnStoryManager] RegisterGameplaySystem >> '{fieldTitle}' 已经注册过了。将覆盖之前的注册。");
-                _gameplaySystemRegistry[fieldTitle] = callback;
+                _gameplaySystemRegistry[fieldTitle] = (callback, isEveryLine);
             }
             else
             {
-                _gameplaySystemRegistry.Add(fieldTitle, callback);
+                _gameplaySystemRegistry.Add(fieldTitle, (callback, isEveryLine));
             }
         }
 
@@ -3643,13 +3662,13 @@ namespace Ale.VnFramework
             foreach (var kvp in _gameplaySystemScratch)
             {
                 var fieldTitle = kvp.Key;
-                var callback = kvp.Value;
+                var (callback, isEveryLine) = kvp.Value;
 
                 // 尝试从 subtitle 的 Fields 中获取对应 Title 的 Value
                 var value = Field.LookupValue(subtitle.dialogueEntry.fields, fieldTitle);
 
                 // 值有效时，调用对应玩法系统的回调方法
-                if (!string.IsNullOrEmpty(value))
+                if (isEveryLine || !string.IsNullOrEmpty(value))
                 {
                     callback?.Invoke(value);
                 }
@@ -3914,6 +3933,14 @@ namespace Ale.VnFramework
                 _variableGetterRegistryMap.Add(variableName, valueGetter);
             }
         }
+
+        /// <summary>
+        /// 注销 变量与变量值获取器。变量在 Dialogue System 里的当前值保持不变。
+        /// </summary>
+        /// <param name="variableName">DialogueSystem中的变量名</param>
+        /// <returns>原先是否注册过。</returns>
+        public bool UnregisterVariableGetter(string variableName)
+            => !string.IsNullOrEmpty(variableName) && _variableGetterRegistryMap.Remove(variableName);
 
         /// <summary>
         /// 设置 所有的变量值 到 DialogueSystem。

@@ -66,28 +66,13 @@ namespace Ale.VnFramework.Tests
             Assert.IsTrue(isDone);
         }
 
-        /// <summary>只有时长、没有画面的动画后端：每条动画都是 2 秒。</summary>
-        private class FakeAnimator : AnimatorBase
-        {
-            public float Alpha = 1f;
-            protected override Component ResolveDefaultRenderer() => transform;
-            protected override bool PlayAnimOnRenderer(Component rendererParam, AnimData animData, int trackIndex) => true;
-            protected override float GetAnimDuration(Component rendererParam, string animName) => 2f;
-            protected override float GetRendererAlpha(Component rendererParam) => Alpha;
-            protected override void SetRendererAlpha(Component rendererParam, float alpha) => Alpha = alpha;
-        }
-
         private VnActorAnimator Actor(out FakeAnimator animator)
         {
             _rig = new VnTestRig();
             var go = new GameObject("Actor");
             go.transform.SetParent(_rig.Manager.transform, false);
             go.SetActive(false);
-            animator = go.AddComponent<FakeAnimator>();
-            var actor = go.AddComponent<VnActorAnimator>();
-            typeof(VnActorAnimator).GetField("actorAnimator", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
-                .SetValue(actor, animator);
-            return actor;
+            return FakeAnimator.AddActor(go, out animator);
         }
 
         [UnityTest]
@@ -126,6 +111,22 @@ namespace Ale.VnFramework.Tests
 
             actor.OnVnPlaybackRateChanged(1f);
             Assert.AreEqual(1f, animator.PlaybackRate);
+        }
+
+        [UnityTest]
+        public IEnumerator RateChangedWhileLeaving_FadeKeepsUpWithTheDestroyTimer()
+        {
+            var actor = Actor(out var animator);
+            actor.ExecuteInit(Vector3.zero, Vector3.zero, Vector3.one, null);
+            yield return new WaitForSeconds(0.5f);
+
+            float alphaWhenDestroyed = 1f;
+            actor.ExecuteDestroy(() => alphaWhenDestroyed = animator.Alpha);
+            _rig.Manager.SetPlaybackRate(10f, 1f);   // 退场中按下快进：角色已不归管理器管
+            Assert.AreEqual(10f, animator.PlaybackRate);
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(0f, alphaWhenDestroyed, 0.25f, "没淡完就消失了");
+            Assert.IsFalse(actor);
         }
     }
 }

@@ -2,6 +2,7 @@ using System.Collections;
 using System.Reflection;
 using Ale.Toolkit.Runtime;
 using NUnit.Framework;
+using PixelCrushers.DialogueSystem;
 using UnityEngine;
 using UnityEngine.TestTools;
 
@@ -229,6 +230,93 @@ namespace Ale.VnFramework.Tests
             load.Invoke(_rig.Manager, new object[] { "hero", "hero", anchor, null, -1f });
             Assert.IsTrue(anchor.GetChild(0).gameObject.activeSelf);
             Assert.IsFalse(_rig.Get<ToolkitTweenHandle>("_dialogueHeadPrefabDelayTween").IsActive, "到点后不应再改回上一行的表情");
+        }
+
+        [UnityTest]
+        public IEnumerator HeadAnimAlone_ChangesTheHeadOnStage_WithoutReloading()
+        {
+            FakeAnimator.AddActor(_hero, out _);
+            Build(VnTestRig.Line(), VnTestRig.Line());
+            // 标准字幕面板只用来给头像预制体找锚点，界面组件保持未激活
+            var uiObject = new GameObject("Ui", typeof(RectTransform));
+            uiObject.SetActive(false);
+            uiObject.transform.SetParent(_rig.Manager.transform, false);
+            var anchor = new GameObject("Anchor", typeof(RectTransform)).transform;
+            anchor.SetParent(_rig.Manager.transform, false);
+            var portrait = new GameObject("Portrait").AddComponent<UnityEngine.UI.Image>();
+            portrait.transform.SetParent(anchor, false);
+            var ui = uiObject.AddComponent<StandardDialogueUI>();
+            var panel = uiObject.AddComponent<StandardUISubtitlePanel>();
+            panel.portraitImage = portrait;
+            if (ui.conversationUIElements == null) ui.conversationUIElements = new StandardUIDialogueControls();
+            ui.conversationUIElements.standardSubtitleControls.ForceOverrideSubtitlePanel(panel);
+            DialogueManager.instance.dialogueUI = ui;
+
+            Head("DialogueHeadAnim", "smile");
+            Assert.AreEqual(1, anchor.childCount, "场上没有头像时忽略");
+
+            Head("DialogueHeadPrefab", "hero", "DialogueHeadAnim", "idle");
+            var head = anchor.GetChild(1).GetComponent<FakeAnimator>();
+            yield return null;
+            CollectionAssert.AreEqual(new[] { "idle" }, head.Played);
+
+            Head("DialogueHeadAnim", "smile");
+            CollectionAssert.AreEqual(new[] { "idle", "smile" }, head.Played);
+            Assert.AreSame(head.transform, anchor.GetChild(1), "不应重新创建");
+
+            Head("DialogueHeadPrefab", "");
+            Head("DialogueHeadAnim", "idle");
+            yield return new WaitForSeconds(0.5f);
+            Assert.AreEqual(1, anchor.childCount, "清掉头像之后只写动画，不应把它叫回来");
+        }
+
+        // 按给定的演出字段走一遍头像预制体的处理
+        private void Head(params string[] fields)
+        {
+            var entry = VnTestRig.Conversation(9, "Head", fields).dialogueEntries[1];
+            var speaker = DialogueManager.currentConversationState.subtitle.speakerInfo;
+            var subtitle = new Subtitle(speaker, speaker, FormattedText.Parse("x"), "", "", entry);
+            typeof(VnStoryManager).GetMethod("OnConversationLineDialogueHeadPrefabChange", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(_rig.Manager, new object[] { subtitle });
+        }
+
+        [UnityTest]
+        public IEnumerator GameplayField_EveryLine_TellsMissingFromEmpty()
+        {
+            Build(VnTestRig.Line("Guide", "door"), VnTestRig.Line("Guide", ""), VnTestRig.Line());
+            var everyLine = new System.Collections.Generic.List<string>();
+            var onlyValues = new System.Collections.Generic.List<string>();
+            _rig.Manager.StopVnStory();
+            yield return new WaitForSeconds(0.6f);
+            _rig.Manager.RegisterGameplaySystem("Guide", everyLine.Add, true);
+            _rig.Player.Play("A");
+            _rig.Continue();
+            _rig.Continue();
+            CollectionAssert.AreEqual(new[] { "door", "", null }, everyLine);
+
+            _rig.Manager.StopVnStory();
+            yield return new WaitForSeconds(0.6f);
+            _rig.Manager.UnregisterGameplaySystem("Guide");
+            _rig.Manager.RegisterGameplaySystem("Guide", onlyValues.Add);
+            _rig.Player.Play("A");
+            _rig.Continue();
+            _rig.Continue();
+            CollectionAssert.AreEqual(new[] { "door" }, onlyValues);
+            Assert.AreEqual(3, everyLine.Count, "注销后不应再回调");
+        }
+
+        [Test]
+        public void VariableGetter_CanBeUnregistered()
+        {
+            Build(VnTestRig.Line());
+            _rig.Manager.RegisterVariableGetter("Gold", () => 5);
+            _rig.Manager.SetAllVariablesToDialogueSystem();
+            Assert.IsTrue(_rig.Manager.UnregisterVariableGetter("Gold"));
+            Assert.IsFalse(_rig.Manager.UnregisterVariableGetter("Gold"));
+
+            DialogueLua.SetVariable("Gold", 7);
+            _rig.Manager.SetAllVariablesToDialogueSystem();
+            Assert.AreEqual(7, DialogueLua.GetVariable("Gold").asInt, "注销后不应再被覆盖");
         }
     }
 }

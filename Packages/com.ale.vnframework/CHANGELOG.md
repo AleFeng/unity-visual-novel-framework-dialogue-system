@@ -9,6 +9,20 @@
 > `PixelCrushers.DialogueSystem.VnStoryFramework` → `Ale.VnFramework`。脚本 `.meta` 的 GUID 全部保留，
 > 既有场景与预制体的组件引用不受影响。**升级前请先读下方「⚠ 前置条件」。**
 
+## [Unreleased]
+
+### 新增
+
+- **玩法字段可以每句都回调**：`RegisterGameplaySystem(字段, 回调, true)`，没写该字段传 `null`，写了空值传空字符串，能做出“写空值就停、没写就收起”的玩法。原来的用法不变。
+- **`UnregisterVariableGetter`**：注销已登记的变量取值器。
+
+### 修复
+
+- **音频库条目配的音调在剧情里不生效**（内置的 Fs 后端）：剧本没写音调时，以前会被强制成原速，现在沿用条目自己的；剧本写了的照旧以剧本为准。
+- **只写 `DialogueHeadAnim` 不会换表情**：以前必须连 `DialogueHeadPrefab` 一起重写。现在单独写也会切换场上那个头像的动画。
+- **隐藏界面期间注销画布，画布一直关着**：`VnUiHider.UnregisterCanvas` 现在会当场把它还原。
+- **角色退场时按下快进，没淡完就消失**。
+
 ## [1.11.0] - 2026-12-26
 
 **快进时角色动画一起加速**，剧情放背景音乐时场景音乐改为淡出，样例在 Unity 2022.3 上也能正常播放，安装下载量再降三分之一。

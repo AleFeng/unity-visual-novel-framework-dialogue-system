@@ -117,5 +117,26 @@ namespace Ale.VnFramework.Tests
             Assert.IsFalse(hider.IsHidden);
             Assert.IsTrue(canvas.enabled);
         }
+
+        [UnityTest]
+        public IEnumerator HiddenUi_CanvasUnregisteredWhileHidden_IsRestoredAtOnce()
+        {
+            var shown = new GameObject("Shown").AddComponent<Canvas>();
+            var closed = new GameObject("Closed").AddComponent<Canvas>();
+            shown.transform.SetParent(_rig.Manager.transform);
+            closed.transform.SetParent(_rig.Manager.transform);
+            closed.enabled = false;
+            var hider = _rig.Manager.gameObject.AddComponent<VnUiHider>();
+            hider.RegisterCanvas(shown);
+            hider.RegisterCanvas(closed);
+            yield return null;
+
+            hider.Hide();
+            Assert.IsTrue(hider.UnregisterCanvas(shown));
+            Assert.IsTrue(hider.UnregisterCanvas(closed));
+            Assert.IsTrue(shown.enabled);
+            Assert.IsFalse(closed.enabled, "本来就关着的不应被打开");
+            hider.Show();
+        }
     }
 }

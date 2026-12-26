@@ -221,6 +221,9 @@ namespace Ale.VnFramework
                 return;
             }
             
+            // 开始退场后管理器就不再记着本对象，倍率变化改由自己跟随：等待用的延时跟着快进缩短，淡出不跟就会没淡完便消失
+            VnPlaybackRate.PlaybackChanged += OnVnPlaybackRateChanged;
+
             // 计算销毁延迟时间
             bool hasDelay = false;
             float maxDelay = 0f;
@@ -259,6 +262,8 @@ namespace Ale.VnFramework
             }
         }
         #endregion
+
+        private void OnDestroy() => VnPlaybackRate.PlaybackChanged -= OnVnPlaybackRateChanged;
 
         #region 就绪信号
         // 是否已完成过一次 ExecuteInit

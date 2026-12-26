@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using Ale.AnimSimulatorSystem;
 using Ale.Toolkit.Runtime;
 using PixelCrushers.DialogueSystem;
 using UnityEngine;
@@ -164,6 +165,38 @@ namespace Ale.VnFramework.Tests
     }
 
     /// <summary>只负责存在的对话 UI。</summary>
+    /// <summary>只有时长、没有画面的动画后端：任何状态名都认，每条动画都是 2 秒。</summary>
+    internal sealed class FakeAnimator : AnimatorBase
+    {
+        public float Alpha = 1f;
+        /// <summary>起播过的动画名，按时间顺序。</summary>
+        public readonly List<string> Played = new List<string>();
+
+        protected override Component ResolveDefaultRenderer() => transform;
+        protected override IEnumerable<FAnimStateData> EnumerateStateDatas()
+        {
+            foreach (var state in new[] { "idle", "smile" })
+                yield return new FAnimStateData { stateName = state, animDatas = new[] { new AnimData(state, 10, true, false, 1f, 0f) } };
+        }
+        protected override bool PlayAnimOnRenderer(Component rendererParam, AnimData animData, int trackIndex)
+        {
+            Played.Add(animData.ResolveAnimName());
+            return true;
+        }
+        protected override float GetAnimDuration(Component rendererParam, string animName) => 2f;
+        protected override float GetRendererAlpha(Component rendererParam) => Alpha;
+        protected override void SetRendererAlpha(Component rendererParam, float alpha) => Alpha = alpha;
+
+        /// <summary>给物体挂上角色组件并接好本后端。物体应处于未激活状态。</summary>
+        public static VnActorAnimator AddActor(GameObject go, out FakeAnimator animator)
+        {
+            animator = go.AddComponent<FakeAnimator>();
+            var actor = go.AddComponent<VnActorAnimator>();
+            typeof(VnActorAnimator).GetField("actorAnimator", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(actor, animator);
+            return actor;
+        }
+    }
+
     internal sealed class FakeDialogueUi : MonoBehaviour, IDialogueUI
     {
 #pragma warning disable 67

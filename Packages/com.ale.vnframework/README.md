@@ -255,6 +255,8 @@ public sealed class MyAudioBackend : IVnAudioBackend
 > ⚠️ 开启后还需要在 Fs 的音频系统里配置好 `AudioLibrary`，否则会逐条报
 > `AudioEntry with key '...' not found` 且依然没有声音——宏只负责接通调用链，音频资产要自行准备。
 >
+> 剧本没写音调时，用音频库条目自己配的音调；写了以剧本为准（1.12.0 起，之前没写也会被强制成原速）。
+>
 > 显式赋值优先于自动注册：`Install()` 发现 `VnStoryAudio.IsAvailable` 已为 true 时不会覆盖你的后端。
 
 ### 对外扩展点
@@ -271,6 +273,17 @@ VnStoryManager.Instance.SetAllVariablesToDialogueSystem();
 
 `RegisterGameplaySystem` 接受**任意**字段标题，不限于内置白名单——这是把任务系统、好感度系统等
 接进剧情流程的入口。
+
+默认只在值非空时回调。玩法要区分“写了空值”和“这句没写”时，第三个参数传 `true`，每句都会回调（1.12.0 起）：
+
+```csharp
+VnStoryManager.Instance.RegisterGameplaySystem("Guide", value =>
+{
+    if (value == null) HideGuide();          // 这句没写这个字段
+    else if (value == "") StopGuide();       // 写了空值
+    else ShowGuide(value);
+}, true);
+```
 
 ---
 
@@ -757,8 +770,10 @@ public class VnStoryManager : ToolkitMonoSingleton<VnStoryManager>
 | `void Pause()` / `void Resume()` / `bool IsPaused { get; }` | 剧情演出的全局暂停与继续，重复调用无副作用，与 `Time.timeScale` 无关。停住 Dialogue System、自动播放与快进、演出补间、黑幕转场、本行语音与对话画布的点击；详见[全局暂停](#全局暂停)。 |
 | `string[] GetAllConversationName()` | 取剧情库中全部对话名。 |
 | `void RegisterGameplaySystem(string fieldTitle, Action<string> callback)` | 按**任意**字段标题接管演出流程：节点上出现该标题且值非空时，回调收到其 `Value`。重复注册会覆盖并告警。 |
+| `void RegisterGameplaySystem(string fieldTitle, Action<string> callback, bool isEveryLine)` | 同上；`isEveryLine` 为 `true` 时每句都回调，没写该字段传 `null`，写了空值传空字符串。 |
 | `void UnregisterGameplaySystem(string fieldTitle)` | 注销。传空值时静默忽略。 |
-| `void RegisterVariableGetter(string variableName, Func<object> valueGetter)` | 把宿主变量同步进 Dialogue System 的 Lua 环境。⚠️ **没有反注册方法**；重复注册会覆盖并告警。 |
+| `void RegisterVariableGetter(string variableName, Func<object> valueGetter)` | 把宿主变量同步进 Dialogue System 的 Lua 环境。重复注册会覆盖并告警。 |
+| `bool UnregisterVariableGetter(string variableName)` | 注销上面的登记，返回原先是否注册过。变量的当前值保持不变。 |
 | `void SetAllVariablesToDialogueSystem()` | 立刻把已注册的变量全部推给 Dialogue System。每段对话开始时会自动调用一次。 |
 | `float backgroundFadeDuration` | 公开字段，背景淡入淡出时长（秒），默认 `0.3`。 |
 | `string ConversationResponseButtonVariableIsReadFieldTitle { get; }` | 只读。选项「是否已读」所用的 Lua 变量名，`VnResponseButton` 读它。 |
