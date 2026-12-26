@@ -5,6 +5,7 @@
         "Ale.VnFramework",
         "Ale.VnFramework.Condition",
         "Ale.Toolkit.Runtime",
+        "Ale.AnimSimulatorSystem",
         "PixelCrushers",
         "DialogueSystem",
         "UnityEngine.TestRunner",

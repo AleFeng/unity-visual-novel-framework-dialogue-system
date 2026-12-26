@@ -686,14 +686,14 @@ namespace Ale.VnFramework
         /// <summary>
         /// 演出倍率变化时跟随。见 <see cref="IVnPlaybackRateReceiver"/>。
         ///
-        /// <para><b>只覆盖 Unity <c>Animator</c> 与粒子系统。</b>Spine / Live2D 的状态动画吃不到——
-        /// <c>AnimatorBase</c> 没有实时时间缩放 API，速度在起播时就被烘进后端的轨道项了。
-        /// 这是已知缺口，补齐的位置在 com.ale.animsimulatorsystem，不在本包。</para>
+        /// <para>角色动画经 <c>AnimatorBase.PlaybackRate</c>，三个后端都支持；直接挂的 <c>Animator</c> 与粒子系统在这里改。
+        /// 两者不会重复相乘：动画后端自己推进时间，不看 <c>Animator.speed</c>。</para>
         /// </summary>
         /// <param name="rate">新倍率。1 为常速。</param>
         public void OnVnPlaybackRateChanged(float rate)
         {
             if (rate <= 0f) return;
+            if (actorAnimator) actorAnimator.PlaybackRate = rate;
             EnsureRateCache();
 
             for (int i = 0; i < _rateAnimators.Length; i++)
