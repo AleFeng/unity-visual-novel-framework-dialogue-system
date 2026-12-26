@@ -160,6 +160,8 @@ namespace Ale.VnFramework
                 return false;
             }
 
+            // 解析到一半就失败的不能交出去，全部解完才赋给 records
+            var parsed = new List<FVnReadRecord>();
             try
             {
                 using (var ms = new MemoryStream(raw))
@@ -183,7 +185,7 @@ namespace Ale.VnFramework
 
                         var bits = new byte[ByteLengthFor(capacity)];
                         for (int e = 0; e < capacity; e++) SetStatus(bits, e, status);
-                        records.Add(new FVnReadRecord { conversationId = id, capacity = capacity, bits = bits });
+                        parsed.Add(new FVnReadRecord { conversationId = id, capacity = capacity, bits = bits });
                     }
 
                     int partialCount = r.ReadInt32();
@@ -200,17 +202,17 @@ namespace Ale.VnFramework
                         var read = r.ReadBytes(len);
                         if (read.Length != len) { error = $"会话 {id} 的位图被截断"; return false; }
                         Buffer.BlockCopy(read, 0, bits, 0, len);
-                        records.Add(new FVnReadRecord { conversationId = id, capacity = capacity, bits = bits });
+                        parsed.Add(new FVnReadRecord { conversationId = id, capacity = capacity, bits = bits });
                     }
                 }
             }
             catch (EndOfStreamException)
             {
-                records.Clear();
                 error = "数据被截断";
                 return false;
             }
 
+            records = parsed;
             return true;
         }
 

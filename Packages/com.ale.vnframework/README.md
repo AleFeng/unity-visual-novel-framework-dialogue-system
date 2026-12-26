@@ -639,6 +639,7 @@ com.ale.vnframework/
 │   │   └── VnConditionLuaFunctionInfoGenerator.cs
 │   │                            菜单首次创建（征得同意）+ DidReloadScripts 同步
 │   └── L10n/                         编辑器界面的英 / 日译表
+├── Tests/Editor/                EditMode 测试：已读记录编解码、剧本参数解析
 ├── Docs~/                       Unity 不导入（~ 后缀）
 │   ├── Setup/PixelCrushers/     ⚠ Dialogue System 的 asmdef 副本与说明
 │   └── VnStoryManager/          使用文档、截图与演示视频
