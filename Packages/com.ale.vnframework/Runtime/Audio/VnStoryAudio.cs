@@ -158,5 +158,16 @@ namespace Ale.VnFramework
             if (Backend is IVnAudioPauseControl control) control.Resume(category, audioKey);
         }
         #endregion
+
+        #region 可选能力：场景音乐
+        /// <summary>当前后端是否额外实现了 <see cref="IVnAudioHostMusic"/>。</summary>
+        public static bool SupportsHostMusic => Backend is IVnAudioHostMusic;
+
+        /// <summary>暂停宿主的场景音乐。后端未实现时为空操作，不告警：没有场景音乐、或与剧情共用一条通道的宿主本就不需要它。</summary>
+        public static void PauseHostMusic() => (Backend as IVnAudioHostMusic)?.PauseHostMusic();
+
+        /// <summary>恢复宿主的场景音乐。后端未实现时为空操作。</summary>
+        public static void ResumeHostMusic() => (Backend as IVnAudioHostMusic)?.ResumeHostMusic();
+        #endregion
     }
 }

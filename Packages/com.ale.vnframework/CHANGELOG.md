@@ -27,6 +27,9 @@
 - **跳到下一个选项**：`VnPlaybackController.SkipToNextChoice()` / `CancelSkip()` / `IsSkipping`。点一下，每帧推进一句，直到弹出选项、本段对话结束，
   或（「新对话停止」开着时）遇到没读过的台词。脚本、变量与玩法回调照常执行，舞台、背景音乐与环境音逐句更新，途中不放音效与语音。
   `EVnPlaybackButtonKind` 新增 `SkipToChoice`（加在末尾），样例的按钮条加了按钮与图标。
+- **剧情放背景音乐时自动暂停场景音乐**，收场停妥后从原处接着放，免得两首叠在一起。经可选音频能力 `IVnAudioHostMusic`
+  （`VnStoryAudio.PauseHostMusic` / `ResumeHostMusic` / `SupportsHostMusic`）实现，内置的 Fs 后端已支持；自己写的后端不实现就和以前一样。
+  剧情没有配背景音乐时不动场景音乐，连播的段与段之间不恢复。
 
 ### 变更
 

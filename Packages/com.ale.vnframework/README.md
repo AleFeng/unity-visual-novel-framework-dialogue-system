@@ -231,6 +231,16 @@ public sealed class MyAudioBackend : IVnAudioBackend
 - ⚠️ **1.10.0 之前环境音走 `Play` / `Stop`**。自己写的后端若只有一条音乐声道、又没看 `category`，
   环境音会把背景音乐顶掉，要按 `channelName` 或 `category` 分开。
 
+#### 剧情放音乐时，场景音乐怎么办
+
+1.10.0 起。剧情的 `AudioBGM` 各走各的通道，场景音乐还在放的话两首会叠在一起。后端再实现**可选接口 `IVnAudioHostMusic`**
+（暂停、恢复场景音乐）就不会：剧情**第一次放出背景音乐**时暂停场景音乐，**收场停妥**后从原处接着放。
+
+- 剧情没有配背景音乐时，场景音乐不受影响；环境音不算。剧情中途把音乐停掉是要静音，场景音乐不会冒出来。
+- 连播的段与段之间不恢复；`StopVnStory(false)` 只是暂时离开，也不恢复。`AbortVnStory` 与管理器被销毁时会恢复。
+- 内置的 Fs 后端已经实现（`AudioManager.PauseBGM` / `ResumeBGM`）。不实现的后端行为不变，也不告警。
+- 让剧情与场景**共用一条音乐通道**的宿主不需要它，那种做法里剧情的音乐本来就会顶掉场景的。
+
 #### 内置的 Fs GameFramework 后端
 
 `FsVnAudioBackend` 由 `VNS_FS_GAMEFRAMEWORK` 宏门控（宏关闭时整个文件不参与编译，本包对 Fs 零依赖），
@@ -644,6 +654,7 @@ com.ale.vnframework/
 │   │   ├── EVnAudioCategory     （同文件）Bgm / Ambient / Sfx / Voice
 │   │   ├── IVnAudioPlaybackInfo.cs 可选能力：查询是否在播 + 设置倍速（自动播放等语音、快进倍速语音）
 │   │   ├── IVnAudioPauseControl.cs 可选能力：按 Key 暂停 / 继续（全局暂停时停住语音）
+│   │   ├── IVnAudioHostMusic.cs 可选能力：剧情放背景音乐时暂停场景音乐
 │   │   ├── VnStoryAudio.cs      静态门面，持有当前后端
 │   │   ├── NullVnAudioBackend.cs 默认空实现
 │   │   └── FsVnAudioBackend.cs  Fs 后端（VNS_FS_GAMEFRAMEWORK 门控，兼作范例）
@@ -959,6 +970,20 @@ public static class VnStoryAudio
     public static bool SupportsPauseControl { get; }
     public static void Pause(EVnAudioCategory category, string audioKey);
     public static void Resume(EVnAudioCategory category, string audioKey);
+}
+
+// 可选能力（1.10.0+）：剧情放背景音乐时暂停场景音乐，收场后恢复。
+public interface IVnAudioHostMusic
+{
+    void PauseHostMusic();
+    void ResumeHostMusic();
+}
+
+public static class VnStoryAudio
+{
+    public static bool SupportsHostMusic { get; }
+    public static void PauseHostMusic();
+    public static void ResumeHostMusic();
 }
 ```
 

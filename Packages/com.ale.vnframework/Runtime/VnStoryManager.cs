@@ -93,6 +93,7 @@ namespace Ale.VnFramework
             {
                 ClearAllChannels();
                 ClearAllSfx();
+                ResumeHostMusic();
             }
 
             // 注销Lua函数。必须与 Awake 的注册配对：Lua 环境是静态的，注册项会强引用 this，
@@ -497,6 +498,7 @@ namespace Ale.VnFramework
             if (!_isVnStoryStarted)
             {
                 ClearStageIfPending();
+                if (!DialogueManager.IsConversationActive) ResumeHostMusic();
                 onComplete?.Invoke();
                 return;
             }
@@ -535,8 +537,12 @@ namespace Ale.VnFramework
             // 若在一开始就撤，这半秒里玩家再点几下，后续那些行就成了「没围栏」的
             // 普通行——会被播出来、也会被宿主记进已读与解锁。围栏留到最后一刻，
             // 这段窗口里的行才会继续被 OnConversationLine 挡在门外。
-            // 只是暂时离开（没停对话）时留着，回来续播仍不能流出边界。
-            if (!DialogueManager.IsConversationActive) ClearConversationFence();
+            // 只是暂时离开（没停对话）时留着，回来续播仍不能流出边界。场景音乐同理：剧情的音乐还在放。
+            if (!DialogueManager.IsConversationActive)
+            {
+                ClearConversationFence();
+                ResumeHostMusic();
+            }
             ShowHiddenUi();
 
             // 播完回调放在清场与撤围栏之后：宿主可能在里面直接开下一段，不能再被上面几步误伤
@@ -600,6 +606,7 @@ namespace Ale.VnFramework
             // 清舞台：对话结束时留在场上的、还没结束的，一并清掉
             _isStageClearPending = true;
             ClearStageIfPending();
+            ResumeHostMusic();
             Backlog.Clear();
 
             ShowHiddenUi();
@@ -710,7 +717,8 @@ namespace Ale.VnFramework
 
         /// <summary>
         /// 当 对话 开始。由 Dialogue System 经 <c>BroadcastMessage</c> 调用。
-        /// <para>覆写点：可在此暂停宿主的场景 BGM、切换输入模式等。<b>请调用 base。</b></para>
+        /// <para>覆写点：可在此切换输入模式等。<b>请调用 base。</b>
+        /// 连播的每一段都会触发；场景音乐的暂停与恢复不必在这里做，见 <see cref="IVnAudioHostMusic"/>。</para>
         /// </summary>
         /// <param name="actor"></param>
         [Preserve]
@@ -721,8 +729,6 @@ namespace Ale.VnFramework
             // 上一段结束时留在场上的演出资源，赶在新一段的首行之前清掉：首行在本消息之后才处理，
             // 新一段的角色 / 背景不会被误清。
             ClearStageIfPending();
-
-            // TODO: 暂停当前BGM
         }
 
         /// <summary>
@@ -743,7 +749,7 @@ namespace Ale.VnFramework
 
         /// <summary>
         /// 当 对话 结束。由 Dialogue System 经 <c>BroadcastMessage</c> 调用。
-        /// <para>覆写点：可在此恢复宿主的场景 BGM。<b>请调用 base</b>——
+        /// <para>覆写点：可在此恢复输入模式等。<b>请调用 base</b>——
         /// base 登记清场，全部演出资源靠它在收场淡出走完或下一段开播时回收，跳过会造成句柄泄漏。</para>
         /// <para>1.8.2 起不当场清场：最后一句的头像、角色、背景、特效与音频留到收场淡出走完
         /// （<see cref="StopVnStory"/>）或下一段开播（<see cref="OnConversationStart"/>）时再清。</para>
@@ -753,8 +759,6 @@ namespace Ale.VnFramework
         public virtual void OnConversationEnd(Transform actor)
         {
             _isStageClearPending = true;
-
-            // TODO: 恢复之前的BGM
 
             // 播放完成收尾：触发 StartVnStory 登记的回调，并按需自动收场。
             // 回调里若接着播下一段，清场在新一段的 OnConversationStart 里先做完，新一段的角色 / 背景不受影响。
@@ -3343,6 +3347,7 @@ namespace Ale.VnFramework
 
             void Play()
             {
+                if (category == EVnAudioCategory.Bgm) PauseHostMusic();
                 VnStoryAudio.PlayWithChannel(category, audioFieldTitle, audioKey, volume, pitch);
                 _dicChannels[audioFieldTitle] = next;
             }
@@ -3362,6 +3367,30 @@ namespace Ale.VnFramework
             }, unscaled: false);
             // 记录 延迟播放的 句柄。仅登记真正在途的：退出播放时起不了补间，返回的是空句柄
             if (tweenHolder[0].IsActive) _channelDelayTweens.Add(tweenHolder[0]);
+        }
+
+        // 场景音乐是不是由本类暂停的。只恢复自己暂停过的。
+        private bool _hasPausedHostMusic;
+
+        /// <summary>
+        /// 剧情第一次放出背景音乐：让宿主的场景音乐停下，免得两首叠着放。
+        /// </summary>
+        private void PauseHostMusic()
+        {
+            if (_hasPausedHostMusic) return;
+            _hasPausedHostMusic = true;
+            VnStoryAudio.PauseHostMusic();
+        }
+
+        /// <summary>
+        /// 剧情收场停妥：场景音乐接着放。不放在 <see cref="OnConversationEnd"/> 里——连播的每一段都会走到那里，
+        /// 场景音乐会在段与段之间冒出来。
+        /// </summary>
+        private void ResumeHostMusic()
+        {
+            if (!_hasPausedHostMusic) return;
+            _hasPausedHostMusic = false;
+            VnStoryAudio.ResumeHostMusic();
         }
 
         // 环境音可能不循环（一声鸟叫），响完了再写一次就是要它再响一声。后端查不了播放状态时当作还在放。

@@ -22,8 +22,11 @@ namespace Ale.VnFramework
     ///
     /// <para>也实现了可选的 <see cref="IVnAudioPauseControl"/>（经 Fs <c>AudioManager</c> 的 <c>Pause(key)</c> /
     /// <c>UnPause(key)</c>），剧情演出暂停时语音停在原处、继续时接着放。</para>
+    ///
+    /// <para>还实现了可选的 <see cref="IVnAudioHostMusic"/>（经 Fs <c>AudioManager</c> 的 <c>PauseBGM</c> / <c>ResumeBGM</c>），
+    /// 剧情放背景音乐时场景的 BGM 停在原处、收场后接着放。</para>
     /// </summary>
-    public sealed class FsVnAudioBackend : IVnAudioBackend, IVnAudioPlaybackInfo, IVnAudioPauseControl
+    public sealed class FsVnAudioBackend : IVnAudioBackend, IVnAudioPlaybackInfo, IVnAudioPauseControl, IVnAudioHostMusic
     {
         /// <summary>
         /// 启动时自动注册。与 Ale Toolkit 的 <c>AddressableAssetLoader</c> 是同一套做法：
@@ -103,6 +106,20 @@ namespace Ale.VnFramework
         {
             var manager = Manager;
             if (manager) manager.UnPause(audioKey);
+        }
+        #endregion
+
+        #region 可选能力：场景音乐
+        public void PauseHostMusic()
+        {
+            var manager = Manager;
+            if (manager) manager.PauseBGM();
+        }
+
+        public void ResumeHostMusic()
+        {
+            var manager = Manager;
+            if (manager) manager.ResumeBGM();
         }
         #endregion
     }

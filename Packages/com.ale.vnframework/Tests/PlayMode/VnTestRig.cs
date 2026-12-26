@@ -182,11 +182,16 @@ namespace Ale.VnFramework.Tests
     }
 
     /// <summary>记录调用的音频后端。</summary>
-    internal sealed class FakeAudio : IVnAudioBackend, IVnAudioPlaybackInfo
+    internal sealed class FakeAudio : IVnAudioBackend, IVnAudioPlaybackInfo, IVnAudioHostMusic
     {
         /// <summary>按时间顺序的「动作 Key」，如 <c>play voice1</c>、<c>channel bgm1</c>、<c>stop voice1</c>。</summary>
         public readonly List<string> Calls = new List<string>();
         public readonly Dictionary<string, float> Pitch = new Dictionary<string, float>();
+
+        /// <summary>对场景音乐的调用，按时间顺序：<c>pause</c> / <c>resume</c>。</summary>
+        public readonly List<string> HostMusic = new List<string>();
+        public void PauseHostMusic() => HostMusic.Add("pause");
+        public void ResumeHostMusic() => HostMusic.Add("resume");
 
         /// <summary>各通道正在放的 Key。用例可以自己移除一条，表示它响完了。</summary>
         public readonly Dictionary<string, string> Channels = new Dictionary<string, string>();
