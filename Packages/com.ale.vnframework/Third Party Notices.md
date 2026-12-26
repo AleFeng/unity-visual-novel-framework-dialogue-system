@@ -8,16 +8,13 @@
 
 ---
 
-## 1. Cartoon FX Remaster — `Samples~/VN Framework Demo/Assets/Effects/CFXR Assets/`
+## 1. Noto Sans SC — `Samples~/VN Framework Demo/Assets/Fonts/`
 
-- **来源**：Jean Moreno，Unity Asset Store 付费资产（Cartoon FX Remaster）
-- **版权**：`(c) 2012-2025 Jean Moreno`（见 `Scripts/CFXR_Effect.cs` 等文件头）
-- **包含**：`Graphics/`（贴图与材质）、`Meshes/`、`Shaders/`、`Scripts/`（2 个 C# 脚本）
-- **许可**：遵循 Unity Asset Store 的
-  [Asset Store EULA](https://unity.com/legal/as-terms)。**不在本包 MIT 授权范围内。**
-- **说明**：仅作为演示样例中两个特效预制体（`EF_Magic_Aura`、`EF_Bouncing_Glows_Bubble`）的
-  依赖资源随样例分发。若你的项目要使用它们，需自行从 Asset Store 获得授权。
-  不需要这些特效时，删除 `Assets/Effects/` 整个目录不影响框架本体。
+- **来源**：Google Fonts，Noto Sans SC Regular 2.004
+- **版权**：(c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+- **包含**：由它生成的 TextMesh Pro 字体图集 `NotoSansSC-Demo SDF.asset`，只含演示用到的字
+- **许可**：SIL Open Font License 1.1，全文见同目录的 `OFL.txt`。**不在本包 MIT 授权范围内。**
+- **说明**：换成自己的剧本时会缺字，请改用自己的字体。
 
 ## 2. Spine 骨骼数据 — `Samples~/VN Framework Demo/Assets/Actors/Actor_Test_*/`
 
@@ -39,7 +36,7 @@
 
 ## 4. 演示用的背景、头像与 UI 资源 — `Samples~/VN Framework Demo/Assets/`
 
-`Backgrounds/`、`ActorsHead/`、`Emoji/`、`UI/` 下的图片与预制体仅供**演示与学习**，
+`Backgrounds/`、`ActorsHead/`、`Emoji/`、`Effects/`、`UI/` 下的图片与预制体仅供**演示与学习**，
 用于评估本框架的演出效果。请勿直接用于商业发行；商业项目请替换为你自己的美术资源。
 
 ---

@@ -154,10 +154,22 @@ https://github.com/AleFeng/unity-visual-novel-framework-dialogue-system.git?path
 
 ### 导入演示 Sample（可选）
 装好后在 Package Manager 里选中本包 → `Samples` → 导入 **VN Framework Demo**
-（剧情库 `StoryDatabase` + 管理器与播放器预制体 + Spine 角色与特效资源 + 对话 UI + 示例场景），
-可直接进 Play 体验完整演出流程。
+（剧情库 `StoryDatabase` + 管理器与播放器预制体 + Spine 角色与特效资源 + 对话 UI + 示例场景）。
+备齐下面几样之后，打开 `VnStorySamples.unity` 进 Play 即可体验完整演出流程：
 
-> ⚠️ **启用了 `ATK_ADDRESSABLE` 时需要做一步登记**：把导入后的 `VN Framework Demo` 文件夹加入
+| 前置 | 用在哪 | 缺了会怎样 |
+| --- | --- | --- |
+| **URP**（Universal Render Pipeline） | 特效材质、场景里的 2D 光照 | 特效显示成洋红色 |
+| **Spine Runtime 4.2**（spine-csharp、spine-unity，需自备授权） | 两个角色 | 角色预制体丢失脚本，立绘不显示 |
+| **Input System** | 示例场景的 EventSystem | 点击没有反应 |
+| **TMP Essentials**（`Window > TextMeshPro > Import TMP Essential Resources`） | 对话框文字的着色器 | 文字不显示 |
+| 编译宏 **`ATK_ADDRESSABLE`** 与下面的一步登记 | 按地址加载背景、头像、角色与特效 | 只有对话框，画面是空的 |
+| 编译宏 `TMP_PRESENT`（Dialogue System 的 Welcome 窗口里勾 TextMesh Pro Support） | 对话框文字 | 台词不显示 |
+| 编译宏 `ASS_SPINE`（动画系统的 Spine 后端） | 角色动画 | 角色不会动、不会淡入淡出 |
+
+演示的 BGM 与语音没有随包附带音频，不接音频后端也能正常播放，只是没有声音。
+
+> ⚠️ **登记到 Addressables**：把导入后的 `VN Framework Demo` 文件夹加入
 > Addressables 分组，并把该条目的 **Address 设为 `VNFrameworkDemo`**。
 > `VnStoryManager` 上的五个资源前缀（`VNFrameworkDemo/Assets/Actors/` 等）就是按这个短地址写的。
 >
@@ -167,7 +179,7 @@ https://github.com/AleFeng/unity-visual-novel-framework-dialogue-system.git?path
 >
 > 自 1.1.0 起改用这种**固定短地址**，而不是完整资产路径——后者会随包版本号变化
 > （样例落地路径是 `Assets/Samples/{包名}/{版本}/…`），每次发版都得重改一遍前缀。
-> 未启用该宏时资源改由 `Resources` 解析，与本条无关。
+> 未启用该宏时资源改由 `Resources` 按裸名加载，而样例没有放在 `Resources` 下，所以加载不到。
 
 ### 其他方式
 也可以下载仓库，把 `Packages/com.ale.vnframework` 整个文件夹拷进你项目的 **`Packages/` 目录**
@@ -364,6 +376,6 @@ Packages/com.ale.vnframework/        ← 包根
 ## 📄 许可
 本项目基于 [MIT License](LICENSE) 开源，可自由用于商业与非商业项目。
 
-⚠️ **示例里的第三方内容不在此范围内**：Cartoon FX Remaster 的特效资源、Spine 骨骼数据，
+⚠️ **示例里的第三方内容不在此范围内**：Noto Sans SC 字体、Spine 骨骼数据，
 以及作为前置依赖的 Dialogue System，各自遵循其原有许可。逐项说明见
 **[Third Party Notices](Packages/com.ale.vnframework/Third%20Party%20Notices.md)**。
