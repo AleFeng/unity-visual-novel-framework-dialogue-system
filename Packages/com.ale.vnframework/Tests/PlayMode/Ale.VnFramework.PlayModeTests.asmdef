@@ -3,6 +3,7 @@
     "rootNamespace": "Ale.VnFramework.Tests",
     "references": [
         "Ale.VnFramework",
+        "Ale.VnFramework.Condition",
         "Ale.Toolkit.Runtime",
         "PixelCrushers",
         "DialogueSystem",

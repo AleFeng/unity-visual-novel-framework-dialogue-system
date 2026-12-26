@@ -3157,8 +3157,9 @@ namespace Ale.VnFramework
         [Tooltip("Conversation中，节点上配置的 字段标题 语音 [音频Key|音量|音调|延迟播放时间(秒)]")]
         [SerializeField] private string[] audioVoiceFieldTitle = { "AudioVoice1", "AudioVoice2", "AudioVoice3" };
         
-        // 记录 背景音乐-字段标题 到 音频Key 的映射表。用于停止上个对话行播放的背景音乐。
-        private readonly Dictionary<string, string> _dicBgmFieldTitleToAudioKey = new Dictionary<string, string>();
+        // 各背景音乐通道正在放什么。key=字段标题（即通道名），用于收场时停止，以及跨行去重。
+        private readonly Dictionary<string, (string Key, float Volume, float Pitch)> _dicBgmChannels
+            = new Dictionary<string, (string, float, float)>();
         // 记录 音频-字段标题 到 (音频Key, 音频类别, 剧本配的音调) 的映射表。进入到新的对话行时，停止所有上个对话行播放的音频。
         // 之所以连类别一起记：环境音 / 音效 / 语音共用这张表，而停止时要把正确的类别回传给后端。
         private readonly Dictionary<string, (string Key, EVnAudioCategory Category, float Pitch)> _dicSfxFieldTitleToAudioKey
@@ -3240,6 +3241,12 @@ namespace Ale.VnFramework
                 // 用 <= 0 的话「音量 0」（本意静音）会被当成没配、反而放成满音量；负音调（倒放）也表达不出来。
                 volume = volume < 0f ? 1f : volume; // 音量 默认 1.0f
                 pitch = Mathf.Approximately(pitch, -1f) ? 1f : pitch; // 音调 默认 1.0f。影响 播放速度 和 音高。
+
+                // 跨行去重：这个通道已经在放同一首，连续几行配同一首是常见写法。
+                // 后端不管这件事（见 IVnAudioBackend），再播一次就会从头放起
+                var bgm = (audioKey, volume, pitch);
+                if (_dicBgmChannels.TryGetValue(audioFieldTitle, out var playing) && playing.Equals(bgm)) return;
+
                 // 延迟播放
                 if (delay > 0f)
                 {
@@ -3248,8 +3255,7 @@ namespace Ale.VnFramework
                     {
                         // 延迟时间到，播放背景音乐。循环播放
                         VnStoryAudio.PlayWithChannel(EVnAudioCategory.Bgm, audioFieldTitle, audioKey, volume, pitch);
-                        // 记录 背景音乐Key
-                        _dicBgmFieldTitleToAudioKey[audioFieldTitle] = audioKey;
+                        _dicBgmChannels[audioFieldTitle] = bgm;
                         // 从 延迟播放的 句柄列表中 移除
                         _bgmDelayTweens.Remove(tweenHolder[0]);
                     }, unscaled: false);
@@ -3260,8 +3266,7 @@ namespace Ale.VnFramework
                 {
                     // 立即播放背景音乐。循环播放
                     VnStoryAudio.PlayWithChannel(EVnAudioCategory.Bgm, audioFieldTitle, audioKey, volume, pitch);
-                    // 记录 背景音乐Key
-                    _dicBgmFieldTitleToAudioKey[audioFieldTitle] = audioKey;
+                    _dicBgmChannels[audioFieldTitle] = bgm;
                 }
             }
         }
@@ -3273,6 +3278,7 @@ namespace Ale.VnFramework
         private void StopBGMByFieldTitle(string audioFieldTitle)
         {
             VnStoryAudio.StopWithChannel(EVnAudioCategory.Bgm, audioFieldTitle);
+            _dicBgmChannels.Remove(audioFieldTitle);
         }
         
         /// <summary>
@@ -3304,13 +3310,13 @@ namespace Ale.VnFramework
             _bgmDelayTweens.Clear();
             // 停止所有 记录的 背景音乐通道
             // 用通道路径停、而不是 Key 路径：BGM 是经 PlayWithChannel(Bgm, 字段标题, …) 播出的，
-            // 字典的 Key 才是通道名（Value 是音频 Key）。IVnAudioBackend 明确区分这两条路径，
+            // 字典的 Key 才是通道名。IVnAudioBackend 明确区分这两条路径，
             // 按 Key 停一条按通道播出的 BGM，在任何合规后端上都停不掉——当前是空后端，故听不出来。
-            foreach (var kvp in _dicBgmFieldTitleToAudioKey)
+            foreach (var kvp in _dicBgmChannels)
             {
                 VnStoryAudio.StopWithChannel(EVnAudioCategory.Bgm, kvp.Key);
             }
-            _dicBgmFieldTitleToAudioKey.Clear();
+            _dicBgmChannels.Clear();
         }
         
         /// <summary>

@@ -124,6 +124,21 @@ namespace Ale.VnFramework.Tests
         }
 
         [UnityTest]
+        public IEnumerator SameBgmOnEveryLine_IsPlayedOnce()
+        {
+            Build(VnTestRig.Line("AudioBGM1", "bgm1"), VnTestRig.Line("AudioBGM1", "bgm1"), VnTestRig.Line(),
+                VnTestRig.Line("AudioBGM1", "bgm1|1|1|0.5"), VnTestRig.Line("AudioBGM1", "bgm1|0.5"),
+                VnTestRig.Line("AudioBGM1", ""), VnTestRig.Line("AudioBGM1", "bgm1|0.5"));
+            var expected = new[] { 1, 1, 1, 1, 2, 2, 3 };   // 换音量算新请求；停过之后同一首要重新放
+            for (int i = 0; i < expected.Length; i++)
+            {
+                yield return null;
+                Assert.AreEqual(expected[i], _rig.Audio.Calls.FindAll(c => c == "channel bgm1").Count, $"第 {i + 1} 行");
+                _rig.Continue();
+            }
+        }
+
+        [UnityTest]
         public IEnumerator VoicePitch_SurvivesFastForward()
         {
             Build(VnTestRig.Line("AudioVoice1", "voice1|1|0.9"));

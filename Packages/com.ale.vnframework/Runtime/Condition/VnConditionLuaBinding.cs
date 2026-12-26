@@ -111,11 +111,15 @@ namespace Ale.VnFramework.Conditions
                     return true;
 
                 case ConditionParamType.Float:
-                    param.SetFloat(ToDouble(raw), index);
+                    double number;
+                    if (!TryToDouble(raw, out number)) return RejectParameter(def, "一个数值", raw);
+                    param.SetFloat(number, index);
                     return true;
 
                 case ConditionParamType.Bool:
-                    param.SetBool(ToBool(raw), index);
+                    bool flag;
+                    if (!TryToBool(raw, out flag)) return RejectParameter(def, "true 或 false", raw);
+                    param.SetBool(flag, index);
                     return true;
 
                 case ConditionParamType.Int:
@@ -199,9 +203,16 @@ namespace Ale.VnFramework.Conditions
                 return true;
             }
 
-            VnConditionLog.WarnOnce($"int:{_luaFunctionName}:{def.id}",
-                $"{_luaFunctionName} 的参数「{def.label}」需要一个整数，实际收到 \"{ToText(raw)}\"。" +
-                "本条件按不成立处理。");
+            return RejectParameter(def, "一个整数", raw);
+        }
+
+        // 参数转换失败一律按不成立处理。不能当成 0 / false 接着算：变量名写错时取到的是空值，
+        // 「好感度 大于等于 空值」会变成「≥ 0」而静默通过。
+        private bool RejectParameter(ConditionParamDef def, string expected, object raw)
+        {
+            VnConditionLog.WarnOnce($"param:{_luaFunctionName}:{def.id}",
+                $"{_luaFunctionName} 的参数「{def.label}」需要{expected}，实际收到 \"{ToText(raw)}\"。" +
+                "本条件按不成立处理。请检查变量名是否写错。");
             return false;
         }
 
@@ -252,20 +263,15 @@ namespace Ale.VnFramework.Conditions
             catch (Exception) { return false; }
         }
 
-        private static double ToDouble(object raw)
+        private static bool TryToBool(object raw, out bool value)
         {
-            double value;
-            return TryToDouble(raw, out value) ? value : 0d;
-        }
-
-        private static bool ToBool(object raw)
-        {
-            if (raw is bool b) return b;
-
             double numeric;
-            if (TryToDouble(raw, out numeric)) return Math.Abs(numeric) > double.Epsilon;
-
-            return string.Equals(ToText(raw), "true", StringComparison.OrdinalIgnoreCase);
+            if (TryToDouble(raw, out numeric))
+            {
+                value = Math.Abs(numeric) > double.Epsilon;
+                return true;
+            }
+            return bool.TryParse(ToText(raw), out value);
         }
     }
 }
