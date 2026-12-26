@@ -14,7 +14,7 @@
 **剧情演出可以全局暂停。** 原先只能靠 `Time.timeScale = 0` 停住随时间缩放的补间：Dialogue System 按真实时间走，
 打字机与字幕计时照跑；黑幕转场不随时间缩放，暂停中照样走完、转场回调照样触发；语音照放。
 
-⚠️ 需要 `com.ale.toolkit` 带 `ToolkitTweenHandle.Pause()` / `Resume()` 的版本（toolkit 更新日志 `[Unreleased]`），旧版编译不过。
+⚠️ 需要 `com.ale.toolkit` 带 `ToolkitTweenHandle.Pause()` / `Resume()` / `SetSpeed()` 的版本（toolkit 更新日志 `[Unreleased]`），旧版编译不过。
 
 ### 破坏性变更
 
@@ -46,6 +46,7 @@
   判断「挂没挂进别的画布」看上面有没有画布，不用 `isRootCanvas`（画布组件被关掉时它恒为 true），且捕获器在关画布之前建。
 - `VnStoryManager.StartVnStory` 返回 `bool`：指定的对话是否真的开始了。原先是 `void`，调用处不必改；
   把它当方法组赋给 `Action` 的要改成 lambda。
+- `VnTween` 变速改为调整在途作业的速度（`ToolkitTweenHandle.SetSpeed`），不再杀掉重起；代码少了一半多。
 
 ### 修复
 
@@ -68,6 +69,8 @@
   现在逐会话校验标题，对不上只丢那一段。
 - 按章节动态加载剧情库时，没加载的章节的已读会在下一次存档时丢失。现在原样写回。
 - 整段读完的会话现在真的会塌缩成 13 字节；原先因为 START 节点恒为未读，这条分支从没生效过。
+- **快进按下或松开之后，延时中的语音、BGM、角色出场就打不断了**：变速会杀掉在途补间再重起，管理器手里的句柄随之失效。
+  表现为上一行的延时语音在下一行响起、旧 BGM 盖掉新 BGM。现在句柄一直有效。
 
 ### 工程
 

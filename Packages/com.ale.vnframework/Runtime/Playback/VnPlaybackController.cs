@@ -354,7 +354,7 @@ namespace Ale.VnFramework
         public void SetStoryPaused(bool paused)
         {
             if (_isStoryPaused == paused) return;
-            if (paused) ForceStopFastForward();   // 先收回倍率再置标记：倍率变化要在补间暂停之前重定时
+            if (paused) ForceStopFastForward();   // 先收回倍率再置标记
             _isStoryPaused = paused;
             RefreshAdvanceWatcher();
         }

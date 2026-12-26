@@ -603,9 +603,7 @@ com.ale.vnframework/
 │   ├── Playback/                播放控制：自动播放 / 倍速 / 快进 / 新对话停止 / 隐藏UI
 │   │   ├── VnPlaybackController.cs 状态机与自动推进协程（与 VnStoryManager 同物体）
 │   │   ├── VnPlaybackRate.cs    倍率权威。打字机倍率与演出倍率分开，理由见文件注释
-│   │   ├── VnTween.cs           ToolkitTween 的倍率感知包装，兼管全局暂停（按句柄暂停，句柄不变）
-│   │   │                        ⚠ 在途补间用 Kill(false) 重起而非 Complete()——后者会同步
-│   │   │                        触发完成回调，把 StopStoryConversation / 角色出场提前引爆
+│   │   ├── VnTween.cs           ToolkitTween 的倍率感知包装，兼管全局暂停。变速与暂停都只动句柄，句柄一直有效
 │   │   ├── IVnPlaybackRateReceiver.cs 可选契约：预制体自行跟随倍率
 │   │   ├── VnReadHistory.cs     已读记录：SimStatus 读写、惰性水合、会话标题校验
 │   │   ├── VnReadHistoryCodec.cs 2bit/节点 位图 ⇄ Base64（纯函数，无 Unity 依赖）

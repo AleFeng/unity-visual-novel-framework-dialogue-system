@@ -218,7 +218,7 @@ namespace Ale.VnFramework
         /// <param name="typewriterRate">打字机倍率：字速与标点停顿。</param>
         public void SetPlaybackRate(float playbackRate, float typewriterRate)
         {
-            // Set 内部会重定时在途补间，并在演出倍率真的变了时触发 PlaybackChanged（→ 角色 / 特效跟随）。
+            // Set 内部会调整在途补间的速度，并在演出倍率真的变了时触发 PlaybackChanged（→ 角色 / 特效跟随）。
             VnPlaybackRate.Set(playbackRate, typewriterRate);
             // 打字机倍率不走事件——只改档位、不进快进时 PlaybackChanged 并不触发，这里显式重刷。
             RefreshTypewriterSpeed();
@@ -988,7 +988,7 @@ namespace Ale.VnFramework
         {
             if (_isPaused) return;
 
-            // 先收回快进：倍率回到常速、在途补间按常速重定时，再整体停住
+            // 先收回快进：倍率与在途补间的速度回到常速，再整体停住
             var playback = Playback;
             if (playback) playback.SetStoryPaused(true);
 
@@ -2626,7 +2626,7 @@ namespace Ale.VnFramework
                         srBackgroundCurrent.color = new Color(1, 1, 1, t);
                         yield return null;
                         // 乘演出倍率：背景交叉淡是手写插值而不是补间，走不了 VnTween 那条路。
-                        // 好处是它天然支持中途变速——快进按下去的当帧就开始按新倍率推进，不像补间要杀掉重起。
+                        // 中途变速当帧生效。
                         // 剧情演出暂停中（Pause）不推进。
                         if (!_isPaused) elapsed += Time.deltaTime * VnPlaybackRate.Playback;
                     }

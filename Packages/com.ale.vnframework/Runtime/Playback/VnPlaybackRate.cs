@@ -51,12 +51,10 @@ namespace Ale.VnFramework
 
             if (Mathf.Approximately(Playback, playback)) return;
 
-            var previous = Playback;
             Playback = playback;
 
-            // 先重定时在途补间，再通知外部。顺序是有意的：外部回调里若又起了新补间，
-            // 那条新补间应当已经按新倍率计时，而不是被紧接着的重定时再动一次。
-            VnTween.ApplyRateChange(previous, playback);
+            // 先调在途补间的速度，再通知外部
+            VnTween.ApplyRate(playback);
 
             try
             {
