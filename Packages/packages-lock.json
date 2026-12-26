@@ -67,7 +67,7 @@
       "hash": "b81e5a58ed38704aee4f866f0e0ac672623ce914"
     },
     "com.fs.gameframework": {
-      "version": "file:../../unity-fs-game-framework/Assets/Plugins/Fs",
+      "version": "file:../../unity-fs-game-framework/Packages/com.fs.gameframework",
       "depth": 0,
       "source": "local",
       "dependencies": {
@@ -75,7 +75,8 @@
         "com.unity.inputsystem": "1.14.2",
         "com.unity.localization": "1.5.11",
         "com.unity.nuget.newtonsoft-json": "3.2.2",
-        "com.unity.2d.aseprite": "1.1.11"
+        "com.unity.2d.aseprite": "1.1.11",
+        "com.unity.ugui": "1.0.0"
       }
     },
     "com.unity.2d.aseprite": {
