@@ -198,6 +198,10 @@ https://github.com/AleFeng/unity-visual-novel-framework-dialogue-system.git?path
 
 Dialogue System 不入库，需自行放到 `Assets/PluginsIgnore/Pixel Crushers/` 并补上 asmdef（见上文）。
 
+`Packages/com.ale.vnframework/Tools~/verify/` 里有两个脚本，用法见各自开头：
+- `legacy_tmp_fields.py`：在 Unity 6 里改过样例的对话 UI、字体或表情图集之后跑一遍，否则 2022.3 上文字显示不正常。
+- `verify_install.py`：发版前跑，用指定版本的 Unity 从空工程装起，直到把示例剧情播完。
+
 ### 其他方式
 也可以下载仓库，把 `Packages/com.ale.vnframework` 整个文件夹拷进你项目的 **`Packages/` 目录**
 （不是 `Assets/`）—— Unity 会自动把它识别为本地包。

@@ -23,6 +23,9 @@ import shutil
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True
+import legacy_tmp_fields
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.abspath(os.path.join(HERE, "..", ".."))
 REPO = os.path.abspath(os.path.join(PKG, "..", ".."))
@@ -101,13 +104,14 @@ def unity(exe, project, step, *args):
 
 def tests(exe, project, platform):
     result = os.path.join(project, "VerifyOut", platform + ".xml")
-    unity(exe, project, platform, "-runTests", "-testPlatform", platform, "-testResults", result)
+    ok = unity(exe, project, platform, "-runTests", "-testPlatform", platform, "-testResults", result)
     text = read(result)
     summary = re.search(r"<test-run [^>]*", text)
     if summary:
         print("    " + " ".join(re.findall(r'(?:total|passed|failed)="\d+"', summary.group(0))))
         for name in re.findall(r'<test-case [^>]*fullname="([^"]+)"[^>]*result="Failed"', text):
             print("    失败：" + name)
+    return ok and bool(summary)
 
 
 def main():
@@ -118,22 +122,33 @@ def main():
     if os.path.exists(project) and os.listdir(project):
         sys.exit("输出目录不是空的：" + project)
 
+    stale = legacy_tmp_fields.update("Packages/com.ale.vnframework/Samples~", write=False)
+    if stale:
+        sys.exit("样例里有文件缺 2022.3 要用的旧字段名，先跑一遍 legacy_tmp_fields.py：\n    " + "\n    ".join(stale))
+
     create(project, version)
     print("Unity %s → %s" % (version, project))
     if not unity(exe, project, "准备", "-executeMethod", "VerifySetup.Prepare"):
         sys.exit(1)
-    tests(exe, project, "EditMode")
-    tests(exe, project, "PlayMode")
-    unity(exe, project, "出包", "-quit", "-executeMethod", "VerifySetup.Build")
-    print(read(os.path.join(project, "VerifyOut/build.txt")))
+    ok = tests(exe, project, "EditMode")
+    ok = tests(exe, project, "PlayMode") and ok
+    ok = unity(exe, project, "出包", "-quit", "-executeMethod", "VerifySetup.Build") and ok
+    build = read(os.path.join(project, "VerifyOut/build.txt"))
+    print(build)
+    ok = ok and "引用：0 处" in build
 
+    probe = ""
     player = os.path.join(project, "VerifyOut/Demo/Demo.exe")
     if os.path.isfile(player):
         out = os.path.join(project, "VerifyOut")
         subprocess.call([player, "-screen-fullscreen", "0", "-screen-width", "1280", "-screen-height", "720",
                          "-logFile", os.path.join(out, "player.log"), "-probe", out], timeout=150)
-        print(read(os.path.join(out, "probe.txt")))
+        probe = read(os.path.join(out, "probe.txt"))
+        print(probe)
         print("截图在 " + out)
+    ok = ok and "播到结尾" in probe and "[Exception]" not in probe and "[Error]" not in probe
+    print("全部通过" if ok else "有没通过的，见上")
+    sys.exit(0 if ok else 1)
 
 
 if __name__ == "__main__":
