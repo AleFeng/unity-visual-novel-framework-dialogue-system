@@ -46,7 +46,7 @@ namespace Ale.VnFramework
 
             // 中止连播。组件停用时协程会被 Unity 一并停掉，队列留着也再无人推进；
             // 连播不跨启停，要续播由调用方重新登记。
-            ClearSequence();
+            AbortSequence(stopOnDisable);
 
             if (stopOnDisable && IsPlaying)
             {
@@ -122,9 +122,11 @@ namespace Ale.VnFramework
         public void Play(string conversationNamePlay, Action onFinished, bool autoStopOnFinished = true,
             bool skipStartEntryConditions = false)
         {
-            // 单段播放是一次全新的播放请求：先中止可能还排着队的连播，
-            // 否则排在后面的那一段会在一帧后把这次请求顶掉（见 PlaySequence 的跨帧串联）。
-            ClearSequence();
+            // 已在播放：拒绝，且不碰正在排的队列与会话围栏
+            if (IsRejectedWhilePlaying(conversationNamePlay)) return;
+
+            // 正夹在连播的两段之间：先中止那一队，否则排在后面的那一段会在一帧后把这次请求顶掉
+            AbortSequence(false);
             // 也撤掉上一次可能留下的会话围栏——Play 的语义就是「跟着链接一路播下去」。
             if (VnStoryManager.Instance) VnStoryManager.Instance.ClearConversationFence();
 
@@ -150,9 +152,6 @@ namespace Ale.VnFramework
                 return;
             }
 
-            // 如果已经在播放中，则不重复播放
-            if (IsPlaying) return;
-
             // 记录本次播放的对话名称
             conversationName = conversationNamePlay;
 
@@ -172,6 +171,16 @@ namespace Ale.VnFramework
         }
 
         /// <summary>
+        /// 已在播放中则不重复播放。要换播先调 <see cref="Stop"/>。
+        /// </summary>
+        private bool IsRejectedWhilePlaying(string requested)
+        {
+            if (!IsPlaying) return false;
+            Debug.LogWarning($"[VnStoryPlayer] 正在播放 '{conversationName}'，忽略播放 '{requested}' 的请求。要换播请先调 Stop()。", this);
+            return true;
+        }
+
+        /// <summary>
         /// 停止当前正在播放的剧情演出。
         /// 仅停止由本组件播放的剧情：当前正在播放的对话名称需与 conversationName 相同。
         /// </summary>
@@ -180,7 +189,7 @@ namespace Ale.VnFramework
             // 中止连播。Stop 的语义是「别再播了」，与此刻是否正巧夹在两段之间无关：
             // 段间那一帧里 IsPlaying 已被复位、对话也已结束，下面的守卫会全部早退，
             // 不在这里清队列的话，下一段会在一帧后凭空开播。
-            ClearSequence();
+            AbortSequence(true);
 
             // ToolkitMonoSingleton 的 Instance 在退出播放时不会转为 null，而 OnDisable 会在退出时
             // 触发本方法 → StopVnStory() → 各种淡出，落到正在被拆掉的对象上。故先看退出标记。
@@ -248,9 +257,12 @@ namespace Ale.VnFramework
             bool autoStopOnFinished = true, bool skipStartEntryConditions = false,
             bool stopAtConversationBoundary = false)
         {
-            // 先清掉可能还在排的上一队，再收集本次的有效段。
+            // 已在播放：拒绝，且不碰正在排的队列与会话围栏
+            if (IsRejectedWhilePlaying("连播")) return;
+
+            // 先清掉可能正夹在两段之间的上一队，再收集本次的有效段。
             // 顺手滤掉空项：调用方常常从配置表取列表，中间留空行是常态。
-            ClearSequence();
+            AbortSequence(false);
             if (conversationNamePlays != null)
             {
                 for (int i = 0; i < conversationNamePlays.Count; i++)
@@ -326,6 +338,8 @@ namespace Ale.VnFramework
             // 与单段「停止也触发」的语义保持一致。
             if (_sequence.Count == 0)
             {
+                // 刚结束的这段若不是最后一段，是按「不收场」播的，画面还留在场上，要在这里收掉
+                if (_sequenceAutoStopOnFinished && !DialogueManager.IsConversationActive) VnStoryManager.Instance.StopVnStory();
                 InvokeSequenceFinished();
                 return;
             }
@@ -368,10 +382,6 @@ namespace Ale.VnFramework
         }
 
         /// <summary>
-        /// 中止并清空连播队列。不动 <see cref="_sequenceOnFinished"/>——那是
-        /// <see cref="InvokeSequenceFinished"/> 的职责，中止时回调仍需兑现。
-        /// </summary>
-        /// <summary>
         /// 按 <see cref="_sequenceStopAtBoundary"/> 给管理器架好（或撤掉）本段的会话围栏。
         /// </summary>
         private void ApplyConversationFence(string conversationName)
@@ -383,6 +393,25 @@ namespace Ale.VnFramework
                 VnStoryManager.Instance.ClearConversationFence();
         }
 
+        /// <summary>
+        /// 中止连播。有一段正在播时，整队的回调等那一段结束时兑现；
+        /// 正夹在两段之间的那一帧里没有对话在进行，没人会再来收场与兑现回调，在这里补上。
+        /// </summary>
+        /// <param name="stopStory">夹在两段之间时，是否把留在场上的 UI 与背景收掉。</param>
+        private void AbortSequence(bool stopStory)
+        {
+            bool isBetweenSegments = _sequenceNextRoutine != null;
+            ClearSequence();
+            if (!isBetweenSegments) return;
+
+            if (stopStory && !VnStoryManager.IsQuitting && VnStoryManager.Instance) VnStoryManager.Instance.StopVnStory();
+            InvokeSequenceFinished();
+        }
+
+        /// <summary>
+        /// 清空连播队列。不动 <see cref="_sequenceOnFinished"/>——那是
+        /// <see cref="InvokeSequenceFinished"/> 的职责，中止时回调仍需兑现。
+        /// </summary>
         private void ClearSequence()
         {
             _sequence.Clear();
