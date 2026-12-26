@@ -1347,8 +1347,6 @@ namespace Ale.VnFramework
         #endregion
 
         #region 资源加载与卸载
-        // 加载中的资源 计数器。
-        private readonly Dictionary<string, int> _dicLoadingAssetCounter = new Dictionary<string, int>();
         // 已加载的资源 计数器。
         private readonly Dictionary<string, int> _dicLoadedAssetCounter = new Dictionary<string, int>();
         // 已加载的资源表。
@@ -1358,9 +1356,7 @@ namespace Ale.VnFramework
         // 目前四类资源的地址前缀（ActorsHead/ Backgrounds/ Actors/ Effects/）互不重叠，故不会发生；
         // 若将来出现共用地址的情况，这里要改成以 (地址, 类型) 为键。
         private readonly Dictionary<string, UnityEngine.Object> _dicLoadedAssets = new Dictionary<string, UnityEngine.Object>();
-        // 加载中的资源 请求卸载的计数器（加载完成后应立即卸载的次数）。
-        private readonly Dictionary<string, int> _dicPendingUnloadAfterLoad = new Dictionary<string, int>();
-        // 同一地址在途加载期间，后续请求的回调队列（见 LoadAsset 里「同址并发」那段的说明）。
+        // 在途加载的全部请求（含发起加载的那一次）。key=地址。
         private readonly Dictionary<string, List<Action<UnityEngine.Object>>> _dicPendingCallbacks =
             new Dictionary<string, List<Action<UnityEngine.Object>>>();
         // 由本类在运行时 Sprite.Create 出来的 Sprite（地址解析到的是 Texture2D 而非 Sprite 时才有）。
@@ -1381,6 +1377,10 @@ namespace Ale.VnFramework
             var texture = asset as Texture2D;
             if (!texture) return null;
 
+            // 同一地址包过就共用那一张：它可能正绑在另一个角色的头像上，不能销毁重建
+            if (!string.IsNullOrEmpty(assetAddress) &&
+                _dicRuntimeCreatedSprites.TryGetValue(assetAddress, out sprite) && sprite) return sprite;
+
             // pivot 是「相对 rect 归一化」的，不是像素坐标：中心点恒为 (0.5, 0.5)。
             // 背景那一路曾误传 (width * 0.5f, height * 0.5f)，等于把轴心推到上千个 rect 之外。
             sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f));
@@ -1388,9 +1388,6 @@ namespace Ale.VnFramework
 
             if (!string.IsNullOrEmpty(assetAddress))
             {
-                // 同地址重复创建时先回收上一个，避免登记表里的旧值被覆盖后再也够不着。
-                if (_dicRuntimeCreatedSprites.TryGetValue(assetAddress, out var previous) && previous)
-                    Destroy(previous);
                 _dicRuntimeCreatedSprites[assetAddress] = sprite;
             }
             return sprite;
@@ -1408,7 +1405,9 @@ namespace Ale.VnFramework
 
         /// <summary>
         /// 加载资源。委派给 <see cref="ToolkitAssets"/>：启用 ATK_ADDRESSABLE 时走 Addressables 异步加载，
-        /// 否则回退 Resources（同步）。本方法在其之上做引用计数与「加载中被请求卸载」的簿记。
+        /// 否则回退 Resources（同步）。本方法在其之上做引用计数。
+        /// <para><b>每次加载成功，调用方都欠一次 <see cref="UnloadAsset"/>。</b>加载是异步的：回调回来时若已经不需要它了
+        /// （换了别的、被清掉、对话结束），由回调自己放掉并返回；<b>不要</b>在加载途中提前卸载。</para>
         /// <para>地址格式同样由 ATK_ADDRESSABLE 决定（启用时带文件夹路径与扩展名，否则是裸名），
         /// 与加载后端共用同一个宏，避免出现「完整路径 + Resources」这种必然取不到的组合。</para>
         /// </summary>
@@ -1437,15 +1436,7 @@ namespace Ale.VnFramework
                 _dicLoadedAssetCounter.Remove(assetAddress);
             }
 
-            // 该地址是否已有在途加载。必须在下面那行自增之前判断。
-            bool alreadyLoading = _dicLoadingAssetCounter.ContainsKey(assetAddress);
-            // 增加 资源加载计数器
-            _dicLoadingAssetCounter[assetAddress] = _dicLoadingAssetCounter.GetValueOrDefault(assetAddress, 0) + 1;
-            // 加载中，禁止跳过对话。
-            // 注意：直接模式（未启用 ATK_ADDRESSABLE）下 ToolkitAssets 是同步回调，下面的 callback
-            // 会在同一调用栈内把它改回 true——本守卫因而实际不生效，且每次请求都会把继续按钮
-            // 关一次再开一次。接上真正的异步后端后语义自然恢复，故此处不改逻辑。
-            SetContinueButtonActive(false);
+            Action<UnityEngine.Object> request = asset => onAssetLoaded?.Invoke(asset as T);
 
             // ── 同址并发：只排队，不再向后端要第二次 ──────────────────────────────
             // 同一行里两个槽位配了同一个预制体时（3 个角色槽 + 3 个特效槽，很现实），
@@ -1455,99 +1446,56 @@ namespace Ale.VnFramework
             // 但它的 RefCount 会被加两次，而本类的 UnloadAsset 只在自己的计数归零时释放**一次**，
             // 于是 RefCount 2 → 1，永远到不了 0：句柄与资源永久滞留。
             //
-            // 故在这里确立不变式：**同一地址同时只有一次在途加载**。
-            // 排队的请求不发新请求，但仍要各自累加 _dicLoadedAssetCounter（在排空时做），
-            // 这样它们各自的 UnloadAsset 才配得平。
-            if (alreadyLoading)
+            // 故在这里确立不变式：**同一地址同时只有一次在途加载**，后端那边的引用计数也只有 1。
+            if (_dicPendingCallbacks.TryGetValue(assetAddress, out var requests))
             {
-                if (!_dicPendingCallbacks.TryGetValue(assetAddress, out var queue))
-                {
-                    queue = new List<Action<UnityEngine.Object>>();
-                    _dicPendingCallbacks[assetAddress] = queue;
-                }
-                queue.Add(asset => onAssetLoaded?.Invoke(asset as T));
+                requests.Add(request);
                 return;
             }
+            requests = new List<Action<UnityEngine.Object>> { request };
+            _dicPendingCallbacks[assetAddress] = requests;
 
-            Action<T> callback = (asset) =>
+            // 加载中，禁止跳过对话。
+            // 注意：直接模式（未启用 ATK_ADDRESSABLE）下 ToolkitAssets 是同步回调，下面的回调
+            // 会在同一调用栈内把它改回 true——本守卫因而实际不生效，且每次请求都会把继续按钮
+            // 关一次再开一次。接上真正的异步后端后语义自然恢复，故此处不改逻辑。
+            SetContinueButtonActive(false);
+
+            ToolkitAssets.LoadByAddress<T>(assetAddress, asset =>
             {
-                // 本地址的**全部**并发请求共用这一次回调，故整条计数一次性清掉，不是减一。
-                _dicLoadingAssetCounter.Remove(assetAddress);
-                // 恢复允许跳过对话
-                if (_dicLoadingAssetCounter.Count == 0)
-                {
-                    SetContinueButtonActive(true);
-                }
-
-                // 取出排队的请求。主请求 + 队列 = 本地址这一轮的全部请求数，
-                // 后端只被请求过一次，所以它那边的引用计数也只有 1，下面按「一次」结算。
-                _dicPendingCallbacks.TryGetValue(assetAddress, out var queued);
                 _dicPendingCallbacks.Remove(assetAddress);
+                // 恢复允许跳过对话
+                if (_dicPendingCallbacks.Count == 0) SetContinueButtonActive(true);
 
-                // 加载是否成功。泛型形参 T 拿不到 UnityEngine.Object 的 bool 重载，必须先上转型再判空
-                // （与 ToolkitAssets 内部同一写法）。ToolkitAssets 约定：加载失败时回调传入 null。
-                bool succeeded = asset;
-
-                // 如果在加载过程中，有人请求卸载（pending unload），则立即卸载并不要把资源记录为已加载，也不要调用回调。
-                var pendingCount = _dicPendingUnloadAfterLoad.GetValueOrDefault(assetAddress, 0);
-                if (pendingCount > 0)
+                // 加载失败时回调传入 null：不入缓存、不加计数、也不释放（后端没持有过句柄），但仍然回调，
+                // 让调用方走自己的失败分支。若把 null 写进 _dicLoadedAssets，该地址就再也不会重试加载。
+                if (asset)
                 {
-                    // 消耗一个 pending 卸载请求
-                    pendingCount -= 1;
-                    if (pendingCount <= 0) _dicPendingUnloadAfterLoad.Remove(assetAddress);
-                    else _dicPendingUnloadAfterLoad[assetAddress] = pendingCount;
-                    // 卸载资源。仅在确实加载成功时才释放——失败时后端根本没持有句柄，
-                    // 空放会让加载器的引用计数错位。
-                    if (succeeded) ToolkitAssets.ReleaseAddress(assetAddress);
-
-                    // 排队的请求同样按「已取消」处理：回传 null，让它们各自走失败分支。
-                    // 不入缓存也不计数，故它们不会去扣一个不存在的计数。
-                    InvokeQueued(queued, null);
-                    return;
+                    _dicLoadedAssets[assetAddress] = asset;
+                    // 每个请求各自都会调一次 UnloadAsset，计数必须与请求数一致才配得平
+                    _dicLoadedAssetCounter[assetAddress] =
+                        _dicLoadedAssetCounter.GetValueOrDefault(assetAddress, 0) + requests.Count;
                 }
 
-                // 加载失败：不入缓存、不加计数、也不释放（没持有过句柄），但仍然回调，
-                // 让调用方走自己的失败分支。若把 null 写进 _dicLoadedAssets，下次同地址会命中缓存
-                // 直接回传 null，导致该地址再也不会重试加载。
-                if (!succeeded)
-                {
-                    onAssetLoaded?.Invoke(null);
-                    InvokeQueued(queued, null);
-                    return;
-                }
-
-                // 记录已加载的资源
-                _dicLoadedAssets[assetAddress] = asset;
-                // 增加 已加载资源计数器：主请求 1 次 + 每个排队请求各 1 次。
-                // 它们各自都会调一次 UnloadAsset，计数必须与请求数一致才配得平。
-                _dicLoadedAssetCounter[assetAddress] =
-                    _dicLoadedAssetCounter.GetValueOrDefault(assetAddress, 0) + 1 + (queued?.Count ?? 0);
-
-                // 调用原始回调
-                onAssetLoaded?.Invoke(asset);
-                InvokeQueued(queued, asset);
-            };
-
-            ToolkitAssets.LoadByAddress(assetAddress, callback);
+                InvokeRequests(requests, asset);
+            });
         }
 
         /// <summary>
-        /// 排空同址并发的回调队列。逐个 try/catch：调用方的回调抛异常不应让后面排队的请求收不到结果，
+        /// 逐个回调本次加载的全部请求。逐个 try/catch：一个回调抛异常不应让后面的请求收不到结果，
         /// 更不应让上面刚记好的计数与实际回调数对不上。
         /// </summary>
-        private static void InvokeQueued(List<Action<UnityEngine.Object>> queued, UnityEngine.Object asset)
+        private static void InvokeRequests(List<Action<UnityEngine.Object>> requests, UnityEngine.Object asset)
         {
-            if (queued == null) return;
-
-            for (int i = 0; i < queued.Count; i++)
+            for (int i = 0; i < requests.Count; i++)
             {
-                try { queued[i]?.Invoke(asset); }
+                try { requests[i](asset); }
                 catch (Exception e) { Debug.LogException(e); }
             }
         }
         
         /// <summary>
-        /// 卸载资源。
+        /// 卸载资源：放掉一次引用，归零时才真正释放。只对加载成功过的地址有效，见 <see cref="LoadAsset{T}"/>。
         /// </summary>
         /// <param name="assetAddress"></param>
         private void UnloadAsset(string assetAddress)
@@ -1568,24 +1516,6 @@ namespace Ale.VnFramework
                     ToolkitAssets.ReleaseAddress(assetAddress);
                     // 从已加载资源表中移除
                     _dicLoadedAssets.Remove(assetAddress);
-                }
-            }
-            // 检查 是否 正在加载资源。
-            // 同上：同步回调下 _dicLoadingAssetCounter 在 LoadAsset 返回前就已清空，本分支
-            // 与 LoadAsset 里消费 _dicPendingUnloadAfterLoad 的那段目前都到不了；接上异步后端后才活。
-            else if (_dicLoadingAssetCounter.TryGetValue(assetAddress, out var loadingCount))
-            {
-                // 减少 正在加载资源计数器（安全处理，防止出现负数）
-                var newCount = Math.Max(0, loadingCount - 1);
-                if (newCount <= 0)
-                {
-                    _dicLoadingAssetCounter.Remove(assetAddress);
-                    // 标记为 pending 卸载：加载完成后应该立即卸载
-                    _dicPendingUnloadAfterLoad[assetAddress] = _dicPendingUnloadAfterLoad.GetValueOrDefault(assetAddress, 0) + 1;
-                }
-                else
-                {
-                    _dicLoadingAssetCounter[assetAddress] = newCount;
                 }
             }
         }
@@ -1835,12 +1765,19 @@ namespace Ale.VnFramework
         [Tooltip("对话-头像切换 字段标题")]
         [SerializeField] private string dialogueHeadFieldTitle = "DialogueHead";
 
-        // 当前对话头像资源地址（可能包含路径/扩展名）
-        private string _dialogueHeadAssetName;
-        // 上一个对话头像资源地址（用于卸载）
-        private string _dialogueHeadAssetNameLast;
-        // 当前头像**绑到了哪个 actor**。去重判据必须连它一起比——见 SetDialogueHeadImage 的说明。
-        private string _dialogueHeadActorName;
+        // 一个角色当前的图片头像。
+        private sealed class FDialogueHeadImage
+        {
+            // 最近一次请求的资源地址（可能包含路径/扩展名）。
+            public string RequestedAddress;
+            // 正绑在该角色头像上的资源地址，持有它的一次引用。加载途中仍是上一张。
+            public string BoundAddress;
+        }
+
+        // 各角色的图片头像。key=角色的数据库名称。
+        // 引用按角色持有：SetActorPortraitSprite 是按角色绑定、持续生效的，别的角色换头像时不能把它放掉，
+        // 否则它下次开口而那一行没写头像字段时，绑着的就是一张已经释放的图。
+        private readonly Dictionary<string, FDialogueHeadImage> _dialogueHeadImages = new Dictionary<string, FDialogueHeadImage>();
         
         /// <summary>
         /// 设置 对话 头像图像
@@ -1858,88 +1795,72 @@ namespace Ale.VnFramework
             // 头像名称 为空时，表示清除头像
             if (string.IsNullOrEmpty(headImageName))
             {
-                // 立刻卸载 上一个头像图片
-                if (!string.IsNullOrEmpty(_dialogueHeadAssetNameLast))
+                // 在途的加载回来时发现记录已换，会自己放掉
+                if (_dialogueHeadImages.TryGetValue(actorName, out var cleared))
                 {
-                    UnloadAsset(_dialogueHeadAssetNameLast);
-                    _dialogueHeadAssetNameLast = null;
+                    _dialogueHeadImages.Remove(actorName);
+                    UnloadAsset(cleared.BoundAddress);
                 }
-                // 清空 当前头像地址
-                _dialogueHeadAssetName = null;
-                _dialogueHeadActorName = null;
                 // 通过 DialogueManager 将 头像图片 绑定到 actor 的 portrait（持久生效）
                 DialogueManager.instance.SetActorPortraitSprite(actorName, null);
                 return;
             }
 
-            // 先构造地址再比对——比对必须发生在覆写 _dialogueHeadAssetNameLast 之前。
 #if ATK_ADDRESSABLE
             var newAddress = $"{dialogueHeadAddressableFolder}{headImageName}{dialogueHeadExtension}";
 #else
             var newAddress = headImageName;
 #endif
 
-            // 同一张头像 + 同一个角色：无事可做，直接返回。连续几行同一个人说话是最常见的写法。
-            //
-            // ⚠️ **必须连 actorName 一起比，只比地址会漏绑。**
-            // SetActorPortraitSprite 是按 actor 绑定的：同一张图给另一个角色时仍然要重新绑一次，
-            // 否则那个角色的头像就一直是空的。这是本条守卫最容易写错的地方。
-            if (string.Equals(newAddress, _dialogueHeadAssetName) &&
-                string.Equals(actorName, _dialogueHeadActorName)) return;
+            if (!_dialogueHeadImages.TryGetValue(actorName, out var head))
+                _dialogueHeadImages[actorName] = head = new FDialogueHeadImage();
 
-            // 记录上一个头像地址，切到当前的资源地址（如果使用Addressables会加上路径和扩展名）
-            _dialogueHeadAssetNameLast = _dialogueHeadAssetName;
-            _dialogueHeadAssetName = newAddress;
-            _dialogueHeadActorName = actorName;
-            LogVerbose($"剧情演出 >> 设置对话头像为 '{_dialogueHeadAssetName}'。");
+            // 这个角色已经是这张头像：无事可做。连续几行同一个人说话是最常见的写法。
+            if (string.Equals(newAddress, head.RequestedAddress)) return;
+            head.RequestedAddress = newAddress;
+            LogVerbose($"剧情演出 >> 设置对话头像为 '{newAddress}'。");
 
             // 加载 头像图片
-            LoadAsset<UnityEngine.Object>(_dialogueHeadAssetName, (asset) =>
+            LoadAsset<UnityEngine.Object>(newAddress, (asset) =>
             {
                 // 处理Sprite或Texture2D两种情况
-                var sprite = ResolveSprite(asset, _dialogueHeadAssetName);
+                var sprite = ResolveSprite(asset, newAddress);
+                bool isCurrent = _dialogueHeadImages.TryGetValue(actorName, out var current) && current == head &&
+                                 head.RequestedAddress == newAddress;
+
                 if (!sprite)
                 {
-                    Debug.LogWarning($"剧情演出 >> 无法加载对话头像 '{_dialogueHeadAssetName}'。请检查名称是否正确。");
-                    // 失败也要卸载上一个头像：此处一度直接 return，把下面那段跳过去了，
-                    // 而下一次切头像会覆写 _dialogueHeadAssetNameLast，那个地址的句柄就再也放不掉。
-                    UnloadLastDialogueHeadImage();
+                    Debug.LogWarning($"剧情演出 >> 无法加载对话头像 '{newAddress}'。请检查名称是否正确。");
+                    if (asset) UnloadAsset(newAddress);   // 加载到了，但不是图片
+                    // 继续显示原来那张；清掉请求记录，下次再配同一张时会重试
+                    if (isCurrent) head.RequestedAddress = head.BoundAddress;
+                    return;
+                }
+
+                // 过期的请求：加载期间这个角色换了别的头像、被清空，或对话已结束
+                if (!isCurrent)
+                {
+                    UnloadAsset(newAddress);
                     return;
                 }
 
                 // 通过 DialogueManager 将 头像图片 绑定到 actor 的 portrait（持久生效）
                 DialogueManager.instance.SetActorPortraitSprite(actorName, sprite);
 
-                // 卸载 上一个头像图片
-                UnloadLastDialogueHeadImage();
+                // 换绑之后再卸载 上一个头像图片
+                var previousAddress = head.BoundAddress;
+                head.BoundAddress = newAddress;
+                UnloadAsset(previousAddress);
             });
-        }
-        
-        /// <summary>卸载 上一个头像图片。加载成功与失败两条路径都必须走到，否则该地址的句柄会漏掉。</summary>
-        private void UnloadLastDialogueHeadImage()
-        {
-            if (string.IsNullOrEmpty(_dialogueHeadAssetNameLast)) return;
-
-            UnloadAsset(_dialogueHeadAssetNameLast);
-            _dialogueHeadAssetNameLast = null;
         }
 
         /// <summary>
         /// 清除所有 对话 头像图像
         /// </summary>
-        /// <returns></returns>
         private void ClearAllDialogueHeadImage()
         {
-            // 立刻卸载 上一个头像图片
-            UnloadLastDialogueHeadImage();
-            // 卸载 当前头像图片
-            if (!string.IsNullOrEmpty(_dialogueHeadAssetName))
-            {
-                UnloadAsset(_dialogueHeadAssetName);
-                _dialogueHeadAssetName = null;
-            }
-            // 绑定记录一并清掉，否则清完之后再设同一张头像会被去重守卫误判为「已是当前」而不加载
-            _dialogueHeadActorName = null;
+            foreach (var kvp in _dialogueHeadImages) UnloadAsset(kvp.Value.BoundAddress);
+            _dialogueHeadImages.Clear();
         }
         #endregion
 
@@ -2288,13 +2209,14 @@ namespace Ale.VnFramework
         // 会争写同一组渲染器。可能指向一条已结束的协程，对其 StopCoroutine 是空操作，无妨。
         private Coroutine _backgroundCoroutine;
 
-        /// <summary>停掉在途的背景切换协程。其 finally 会顺带卸载上一张背景。</summary>
+        /// <summary>停掉在途的背景切换协程，并卸载正在淡出的上一张背景。</summary>
         private void StopBackgroundCoroutine()
         {
             if (_backgroundCoroutine == null) return;
 
             StopCoroutine(_backgroundCoroutine);
             _backgroundCoroutine = null;
+            UnloadLastBackground();
         }
 
         /// <summary>卸载 上一张背景图像。正常结束与提前退出两类路径都必须走到。</summary>
@@ -2390,6 +2312,8 @@ namespace Ale.VnFramework
             // 先停掉在途的切换协程：否则它会在这里清完之后继续跑，
             // 把刚隐藏的渲染器重新激活、重新贴图，背景「自己又亮回来」。
             StopBackgroundCoroutine();
+            // 请求记录当场清掉：在途的加载回来时会发现自己已经过期，不会把背景又显示出来
+            _backgroundAssetName = null;
 
             // 淡出背景图像
             if (srBackgroundCurrent)
@@ -2405,9 +2329,8 @@ namespace Ale.VnFramework
             _tweenClearAllBackground = VnTween.DelayedCall(delay, () =>
             {
                 // 卸载背景图像资源
-                UnloadLastBackground();
-                UnloadAsset(_backgroundAssetName);
-                _backgroundAssetName = null;
+                UnloadAsset(_backgroundShownAddress);
+                _backgroundShownAddress = null;
                 // 清空并隐藏背景图像组件
                 if (srBackgroundCurrent)
                 {
@@ -2430,9 +2353,11 @@ namespace Ale.VnFramework
         }
         
         #region 设置背景
-        // 当前背景图像名称。
+        // 最近一次请求的背景地址。
         private string _backgroundAssetName;
-        // 上个背景图像名称。
+        // 正在显示的背景地址，持有它的一次引用。加载途中仍是上一张。
+        private string _backgroundShownAddress;
+        // 正在淡出的上一张背景地址，持有它的一次引用，切换结束时放掉。
         private string _backgroundAssetNameLast;
         
         /// <summary>
@@ -2465,7 +2390,6 @@ namespace Ale.VnFramework
         {
             if (string.IsNullOrEmpty(backgroundName) || string.Equals(backgroundName, "nil")) return;
 
-            // 先构造地址再比对——比对必须发生在覆写 _backgroundAssetNameLast 之前，否则「上一张」会被写坏。
 #if ATK_ADDRESSABLE
             // 使用Addressables时，添加文件夹路径
             var newAddress = $"{backgroundAddressableFolder}{backgroundName}{backgroundAddressableExtension}";
@@ -2475,14 +2399,8 @@ namespace Ale.VnFramework
 
             // 已经是这张背景：直接返回。连续几行配同一张背景是很常见的写法，
             // 不拦的话每行都会重走一遍「加载 → 计数增减 → 重启协程 → 对自己做一次交叉淡入」。
-            //
-            // ⚠️ 必须同时确认没有待触发的清理：ClearAllBackground 是**延时**执行的
-            // （延时等于 backgroundFadeDuration）。若在那个窗口内又请求同一张背景就直接早退，
-            // 稍后清理照样落下来，画面上背景就没了。此时不能早退，要正经重新走一遍。
-            if (!_tweenClearAllBackground.IsActive && string.Equals(newAddress, _backgroundAssetName)) return;
+            if (string.Equals(newAddress, _backgroundAssetName)) return;
 
-            // 记录上个背景图像名称
-            _backgroundAssetNameLast = _backgroundAssetName;
             // 记录背景图像名称
             _backgroundAssetName = newAddress;
             // 日志输出
@@ -2502,10 +2420,11 @@ namespace Ale.VnFramework
         {
             // 迟到的回调：等待期间又切了别的背景，这一张已经不是当前要显示的了。
             // 若不拦，赢的会是「最后完成的」而不是「最后请求的」——快进时画面会停在中间某一张。
-            // 它的引用计数在 LoadAsset 里已经加过，这里必须放掉，否则该地址永远留在表里。
-            if (requestedAddress != _backgroundAssetName)
+            // 第二个条件：加载途中 A → B → A 切回来，A 会有两次回调，第二次来时已经显示着了。
+            // 引用计数在 LoadAsset 里已经加过，这里必须放掉，否则该地址永远留在表里。
+            if (requestedAddress != _backgroundAssetName || requestedAddress == _backgroundShownAddress)
             {
-                UnloadAsset(requestedAddress);
+                if (asset) UnloadAsset(requestedAddress);
                 return;
             }
 
@@ -2518,8 +2437,8 @@ namespace Ale.VnFramework
             if (!image)
             {
                 Debug.LogWarning($"剧情演出 >> 无法加载背景图像 '{_backgroundAssetName}'。请检查名称是否正确。");
-                // 失败也要卸载上一张背景，否则下次换背景覆写 _backgroundAssetNameLast 后该句柄再也放不掉。
-                UnloadLastBackground();
+                // 继续显示原来那张；请求记录退回去，下次再配同一张时会重试
+                _backgroundAssetName = _backgroundShownAddress;
                 return;
             }
 
@@ -2531,6 +2450,8 @@ namespace Ale.VnFramework
             // 存句柄并先停掉在途的那条：跳过 / 快进时（VN 的常态）行推进得比 backgroundFadeDuration 快，
             // 会叠开多个协程同时写 srBackgroundCurrent.color 与 srBackgroundLast.sprite，最后谁写谁赢。
             StopBackgroundCoroutine();
+            _backgroundAssetNameLast = _backgroundShownAddress;
+            _backgroundShownAddress = requestedAddress;
             _backgroundCoroutine = StartCoroutine(SetBackgroundImageCoroutine(image));
         }
         
@@ -2558,7 +2479,7 @@ namespace Ale.VnFramework
             // 此前卸载写在方法末尾，而下面有两条 yield break 会绕过它（fadeDuration 为 0 的快路径、
             // 以及「单渲染器 + 无场景切换管理器」的路径）；一旦绕过，下次换背景就会覆写
             // _backgroundAssetNameLast，那个地址的句柄再也放不掉——fadeDuration 设 0 时每换一次漏一个。
-            // finally 同时覆盖 StopCoroutine：Unity 停协程会 Dispose 迭代器，finally 照常执行。
+            // 被外部停掉的那条由 StopBackgroundCoroutine 自己卸载，不依赖 Unity 停协程时是否执行 finally。
             try
             {
                 // 渲染器可能没配（其余四处 InitBackground / FadeIn / FadeOut / ClearAll 都做了守卫，唯独这里没有），
@@ -2643,8 +2564,7 @@ namespace Ale.VnFramework
             }
             finally
             {
-                // 卸载上个背景图像资源。走到这里的路径包括正常结束、上面每一条 yield break，
-                // 以及外部 StopCoroutine 导致的迭代器 Dispose。
+                // 卸载上个背景图像资源。走到这里的路径包括正常结束与上面每一条 yield break。
                 //
                 // 注意这里不清 _backgroundCoroutine：fadeDuration 为 0 且加载同步返回时，整条协程会在
                 // StartCoroutine 内部跑完，finally 先于外层那句赋值执行——在这里置空会立刻被覆盖回去。

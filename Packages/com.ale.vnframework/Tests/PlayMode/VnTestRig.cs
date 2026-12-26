@@ -43,6 +43,7 @@ namespace Ale.VnFramework.Tests
             var template = Template.FromDefault();
             _database.actors.Add(template.CreateActor(1, "Player", true));
             _database.actors.Add(template.CreateActor(2, "Npc", false));
+            _database.actors.Add(template.CreateActor(3, "Npc2", false));
             _database.conversations.AddRange(conversations);
 
             // 先不激活：所有配置写好之后 Awake 才跑
