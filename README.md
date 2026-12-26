@@ -390,7 +390,6 @@ Packages/com.ale.vnframework/        ← 包根
 ## 📋 待办事项
 - 一键 Demo 向导（欢迎窗口已就位，向导尚未做）。
 - 欢迎窗口的 Logo（`Docs~/Images/` 尚未建立；1.2.0 已移除那段从未生效的读取代码）。
-- `VnActorAnimator` 的单条动画播放与换装接口目前只能从 C# 调用，尚无对应的剧本字段标题。
 
 ## 📄 许可
 本项目基于 [MIT License](LICENSE) 开源，可自由用于商业与非商业项目。
