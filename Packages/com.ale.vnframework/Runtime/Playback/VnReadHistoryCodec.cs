@@ -12,6 +12,10 @@ namespace Ale.VnFramework
         /// <summary>会话 ID。</summary>
         public int conversationId;
 
+        /// <summary>会话标题的校验值（<see cref="VnReadHistoryCodec.HashTitle"/>）。
+        /// 载入时与剧情库里同 ID 会话的标题比对，不一致说明 ID 已经换成了别的会话。</summary>
+        public uint titleHash;
+
         /// <summary>容量 = 该会话的最大节点 ID + 1。位图按它开长度。</summary>
         public int capacity;
 
@@ -34,15 +38,15 @@ namespace Ale.VnFramework
     /// 一次性写成二进制再整体 Base64，开销与对话粒度无关。</para>
     ///
     /// <para><b>「整本统一状态」的塌缩</b>是按你的思路做的：一个会话里所有节点状态相同时
-    /// 只存 <c>会话 ID + 容量 + 状态</c> 共 9 字节，不存位图。注意这里的判据是
-    /// <b>状态完全一致</b>而不是「都已读」——后者会把「已显示」和「已提供」混为一谈，
+    /// 只存 <c>会话 ID + 标题校验 + 容量 + 状态</c> 共 13 字节，不存位图。节点 0 是 START，不是台词、恒为未读，
+    /// 不参与比较。注意这里的判据是<b>状态完全一致</b>而不是「都已读」——后者会把「已显示」和「已提供」混为一谈，
     /// 而 Dialogue System 的 <c>emTagForOldResponses</c>（把选过的选项置灰）正是靠这个区别工作的。
     /// 实践中一段读完的对话往往两种状态并存，那就老实存位图，本来也不大。</para>
     /// </summary>
     public static class VnReadHistoryCodec
     {
         /// <summary>格式版本。解码时不匹配即整体丢弃，绝不半解析。</summary>
-        public const ushort Version = 1;
+        public const ushort Version = 2;
 
         /// <summary>
         /// 单个会话的容量上限。Dialogue System 编辑器分配节点 ID 用 <c>max + 1</c> 且**不回收**，
@@ -57,6 +61,19 @@ namespace Ale.VnFramework
         public const byte StatusDisplayed = 1;
         /// <summary>已提供（对应 DS 的 WasOffered，选项被列出但未必被选）。</summary>
         public const byte StatusOffered = 2;
+
+        /// <summary>会话标题的校验值（FNV-1a）。要的是「换了能发现」，不是密码学强度；自己算是因为
+        /// <c>string.GetHashCode</c> 不保证跨平台、跨运行时一致，不能写进存档。</summary>
+        public static uint HashTitle(string title)
+        {
+            uint hash = 2166136261;
+            foreach (var c in title ?? string.Empty)
+            {
+                hash = (hash ^ (byte)c) * 16777619;
+                hash = (hash ^ (byte)(c >> 8)) * 16777619;
+            }
+            return hash;
+        }
 
         /// <summary>给定容量所需的位图字节数（每字节装 4 个节点）。</summary>
         public static int ByteLengthFor(int capacity) => capacity <= 0 ? 0 : (capacity + 3) / 4;
@@ -119,6 +136,7 @@ namespace Ale.VnFramework
                 foreach (var kv in full)
                 {
                     w.Write(kv.Key.conversationId);
+                    w.Write(kv.Key.titleHash);
                     w.Write(kv.Key.capacity);
                     w.Write(kv.Value);
                 }
@@ -127,6 +145,7 @@ namespace Ale.VnFramework
                 foreach (var r in partial)
                 {
                     w.Write(r.conversationId);
+                    w.Write(r.titleHash);
                     w.Write(r.capacity);
                     int len = Math.Min(r.bits.Length, ByteLengthFor(r.capacity));
                     w.Write(len);
@@ -179,13 +198,14 @@ namespace Ale.VnFramework
                     for (int i = 0; i < fullCount; i++)
                     {
                         int id = r.ReadInt32();
+                        uint titleHash = r.ReadUInt32();
                         int capacity = r.ReadInt32();
                         byte status = r.ReadByte();
                         if (capacity <= 0 || capacity > MaxCapacity) { error = $"会话 {id} 的容量非法（{capacity}）"; return false; }
 
                         var bits = new byte[ByteLengthFor(capacity)];
-                        for (int e = 0; e < capacity; e++) SetStatus(bits, e, status);
-                        parsed.Add(new FVnReadRecord { conversationId = id, capacity = capacity, bits = bits });
+                        for (int e = 1; e < capacity; e++) SetStatus(bits, e, status);
+                        parsed.Add(new FVnReadRecord { conversationId = id, titleHash = titleHash, capacity = capacity, bits = bits });
                     }
 
                     int partialCount = r.ReadInt32();
@@ -193,6 +213,7 @@ namespace Ale.VnFramework
                     for (int i = 0; i < partialCount; i++)
                     {
                         int id = r.ReadInt32();
+                        uint titleHash = r.ReadUInt32();
                         int capacity = r.ReadInt32();
                         int len = r.ReadInt32();
                         if (capacity <= 0 || capacity > MaxCapacity) { error = $"会话 {id} 的容量非法（{capacity}）"; return false; }
@@ -202,7 +223,7 @@ namespace Ale.VnFramework
                         var read = r.ReadBytes(len);
                         if (read.Length != len) { error = $"会话 {id} 的位图被截断"; return false; }
                         Buffer.BlockCopy(read, 0, bits, 0, len);
-                        parsed.Add(new FVnReadRecord { conversationId = id, capacity = capacity, bits = bits });
+                        parsed.Add(new FVnReadRecord { conversationId = id, titleHash = titleHash, capacity = capacity, bits = bits });
                     }
                 }
             }
@@ -216,11 +237,12 @@ namespace Ale.VnFramework
             return true;
         }
 
-        // 会话内所有节点状态是否完全一致。一致才能塌缩成「容量 + 状态」而不丢信息。
+        // 除 START（节点 0，恒为未读）外所有节点状态是否完全一致。一致才能塌缩成「容量 + 状态」而不丢信息。
         private static bool IsUniform(FVnReadRecord record, out byte status)
         {
-            status = GetStatus(record.bits, 0);
-            for (int i = 1; i < record.capacity; i++)
+            status = GetStatus(record.bits, 1);
+            if (GetStatus(record.bits, 0) != StatusUntouched) return false;
+            for (int i = 2; i < record.capacity; i++)
             {
                 if (GetStatus(record.bits, i) != status) return false;
             }

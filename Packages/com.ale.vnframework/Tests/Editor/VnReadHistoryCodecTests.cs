@@ -16,7 +16,7 @@ namespace Ale.VnFramework.Tests
         {
             var bits = new byte[VnReadHistoryCodec.ByteLengthFor(statuses.Length)];
             for (int i = 0; i < statuses.Length; i++) VnReadHistoryCodec.SetStatus(bits, i, statuses[i]);
-            return new FVnReadRecord { conversationId = id, capacity = statuses.Length, bits = bits };
+            return new FVnReadRecord { conversationId = id, titleHash = (uint)id * 31u, capacity = statuses.Length, bits = bits };
         }
 
         private static byte[] StatusesOf(FVnReadRecord record)
@@ -48,11 +48,11 @@ namespace Ale.VnFramework.Tests
         [Test]
         public void RoundTrip_KeepsEveryStatus()
         {
-            // 第一条混合三种状态且容量不是 4 的倍数；第二条全部一致，走塌缩分支
+            // 第一条混合三种状态且容量不是 4 的倍数；第二条除 START 外全部一致，走塌缩分支
             var source = new List<FVnReadRecord>
             {
                 Record(7, None, Displayed, Offered, None, Displayed, Offered, Displayed),
-                Record(12, Displayed, Displayed, Displayed, Displayed, Displayed),
+                Record(12, None, Displayed, Displayed, Displayed, Displayed),
             };
 
             Assert.IsTrue(VnReadHistoryCodec.TryDecode(VnReadHistoryCodec.Encode(source), out var decoded, out var error), error);
@@ -61,8 +61,19 @@ namespace Ale.VnFramework.Tests
             foreach (var expected in source)
             {
                 var actual = decoded.Find(r => r.conversationId == expected.conversationId);
+                Assert.AreEqual(expected.titleHash, actual.titleHash);
                 CollectionAssert.AreEqual(StatusesOf(expected), StatusesOf(actual), $"会话 {expected.conversationId}");
             }
+        }
+
+        [Test]
+        public void FullyReadConversation_CollapsesToFixedSize()
+        {
+            var statuses = new byte[4000];
+            for (int i = 1; i < statuses.Length; i++) statuses[i] = Displayed;
+
+            var raw = Convert.FromBase64String(VnReadHistoryCodec.Encode(new List<FVnReadRecord> { Record(1, statuses) }));
+            Assert.AreEqual(2 + 4 + 13 + 4, raw.Length, "版本 + 段数 + 一段 13 字节 + 段数，不应带 1000 字节的位图");
         }
 
         [Test]
@@ -79,7 +90,7 @@ namespace Ale.VnFramework.Tests
         {
             var raw = Convert.FromBase64String(VnReadHistoryCodec.Encode(new List<FVnReadRecord>
             {
-                Record(1, Displayed, Displayed, Displayed),
+                Record(1, None, Displayed, Displayed),
                 Record(2, None, Displayed, Offered, Displayed, Displayed),
                 Record(3, None, Offered, Displayed, Displayed, Displayed),
             }));
@@ -111,6 +122,7 @@ namespace Ale.VnFramework.Tests
                     w.Write(VnReadHistoryCodec.Version);
                     w.Write(1);
                     w.Write(5);
+                    w.Write(0u);
                     w.Write(capacity);
                     w.Write(Displayed);
                 }), $"容量 {capacity}");
@@ -122,6 +134,7 @@ namespace Ale.VnFramework.Tests
                 w.Write(0);
                 w.Write(1);
                 w.Write(5);
+                w.Write(0u);
                 w.Write(4);
                 w.Write(2);     // 容量 4 只需要 1 字节
                 w.Write(new byte[2]);

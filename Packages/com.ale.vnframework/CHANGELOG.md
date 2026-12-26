@@ -16,6 +16,12 @@
 
 ⚠️ 需要 `com.ale.toolkit` 带 `ToolkitTweenHandle.Pause()` / `Resume()` 的版本（toolkit 更新日志 `[Unreleased]`），旧版编译不过。
 
+### 破坏性变更
+
+- ⚠️ **已读记录的存档格式升到 v2，旧存档里的已读读不出来**，按「什么都没读过」处理并告警一次；播放设置与分支选择不受影响。
+  移除 `VnStorySaveData.readHistoryStamp` 与 `VnReadHistory.BuildStamp()`：剧本指纹改为逐会话存进已读记录本身。
+  宿主引用了这两个的，直接删掉即可。
+
 ### 新增
 
 - `VnStoryManager.Pause()` / `Resume()` / `IsPaused`：重复调用无副作用，与 `Time.timeScale` 无关。停住 Dialogue System
@@ -55,6 +61,13 @@
 - 由 `StopVnStory` 触发的 `onFinished` 里直接开下一段，那一段会当场丢失。现在等对话停妥之后才触发回调。
 - 连播收场时背景要等对话框淡完才开始退场。现在一起淡出。
 - 收场淡出途中架的会话围栏会被那次收场的收尾撤掉。
+- **跨会话链接进入的对话，已读不进存档。** 主线靠链接从序章串到第一章时，读档后第一章全部变回未读，快进一按就停。
+  只有 `OnConversationStart` 会恢复与登记已读，而链接进入时不发这条消息。改在新增的 `OnPrepareConversationLine` 里做
+  （每行都有、早于打标）。`skipStartEntryConditions` 开播时首句不进已读，是同一个原因。
+- **追加一个节点，老存档的已读就全部清空。** 剧本指纹把节点数也算了进去，与注释和文档写的「追加剧情不受影响」相反。
+  现在逐会话校验标题，对不上只丢那一段。
+- 按章节动态加载剧情库时，没加载的章节的已读会在下一次存档时丢失。现在原样写回。
+- 整段读完的会话现在真的会塌缩成 13 字节；原先因为 START 节点恒为未读，这条分支从没生效过。
 
 ### 工程
 

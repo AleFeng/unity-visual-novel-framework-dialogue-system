@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Text;
 using PixelCrushers.DialogueSystem;
 using UnityEngine;
 
@@ -17,11 +16,17 @@ namespace Ale.VnFramework
     ///
     /// <para>因为有这两个来源，<see cref="Encode"/> 必须分别取：已水合的读 Lua，未水合的读
     /// <see cref="_pending"/>。只读 Lua 的话，「读档后立刻存档」会把尚未水合的会话全存成未读。</para>
+    ///
+    /// <para><b>剧本改了怎么办。</b>记录以「会话 ID + 节点 ID」为下标，每条另带会话标题的校验值。
+    /// 追加会话或节点不影响已有记录：Dialogue System 编辑器分配节点 ID 用 <c>max + 1</c> 且不回收，多出来的节点读作未读。
+    /// 整库重导入（Chat Mapper / articy / CSV）会让 ID 重编号，那时标题对不上，只丢对不上的那几段并告警——
+    /// 沿用的话已读会静默错位，玩家看到没读过的剧情被当作已读跳过。会话改名同样会丢掉那一段。</para>
     /// </summary>
     public sealed class VnReadHistory
     {
-        // 会话 ID -> 位图。只装**尚未水合进 Lua** 的会话；水合一个就搬走一个。
-        private readonly Dictionary<int, byte[]> _pending = new Dictionary<int, byte[]>();
+        // 会话 ID -> 记录。只装**尚未水合进 Lua** 的会话；水合一个就搬走一个。
+        // 当前剧情库里没有的会话（按章节动态加载时）也留在这里，存档时原样写回。
+        private readonly Dictionary<int, FVnReadRecord> _pending = new Dictionary<int, FVnReadRecord>();
         // 已经把状态推进 Lua 的会话 ID。
         private readonly HashSet<int> _hydrated = new HashSet<int>();
 
@@ -84,6 +89,8 @@ namespace Ale.VnFramework
         public bool IsUnread(DialogueEntry entry)
         {
             if (entry == null || entry.id == 0) return false;
+            // 快进是在行准备阶段来问的，可能早于管理器收到同一条消息，先确保存档里的状态已经推进 Lua
+            HydrateConversation(entry.conversationID);
             return DialogueLua.GetSimStatus(entry) == DialogueLua.Untouched;
         }
 
@@ -92,7 +99,7 @@ namespace Ale.VnFramework
         #region 水合
 
         /// <summary>
-        /// 把某段对话的已读状态推进 Lua。对话开始时调用，重复调用是空操作。
+        /// 把某段对话的已读状态推进 Lua。必须早于 Dialogue System 给该会话的任何节点打标，重复调用是空操作。
         ///
         /// <para>是**覆盖**语义：存档里没有的节点会被显式置为 <c>Untouched</c>，
         /// 而不是留着读档之前的残留状态。</para>
@@ -107,9 +114,10 @@ namespace Ale.VnFramework
             if (conversation == null) return;
 
             _hydrated.Add(conversationId);
-            byte[] bits;
-            _pending.TryGetValue(conversationId, out bits);
+            FVnReadRecord record;
+            _pending.TryGetValue(conversationId, out record);
             _pending.Remove(conversationId);
+            var bits = IsSameConversation(record, conversation) ? record.bits : null;
 
             var entries = conversation.dialogueEntries;
             for (int i = 0; i < entries.Count; i++)
@@ -133,19 +141,19 @@ namespace Ale.VnFramework
         #region 编解码
 
         /// <summary>
-        /// 导出为紧凑 Base64 串。已水合的会话从 Lua 取，未水合的从待水合表取——
-        /// 只读 Lua 的话「读档后立刻存档」会把还没访问过的会话全存成未读。
+        /// 导出为紧凑 Base64 串。已水合的会话从 Lua 取，未水合的从待水合表原样写回——
+        /// 只读 Lua 的话「读档后立刻存档」会把还没访问过的、以及当前剧情库里没加载的会话全存成未读。
         /// </summary>
         public string Encode()
         {
             var db = DialogueManager.masterDatabase;
             if (db == null) return string.Empty;
 
-            var records = new List<FVnReadRecord>(db.conversations.Count);
+            var records = new List<FVnReadRecord>(_pending.Values);
             for (int i = 0; i < db.conversations.Count; i++)
             {
                 var conversation = db.conversations[i];
-                if (conversation == null) continue;
+                if (conversation == null || !_hydrated.Contains(conversation.id)) continue;
 
                 int capacity = CapacityOf(conversation);
                 if (capacity <= 0) continue;
@@ -157,24 +165,22 @@ namespace Ale.VnFramework
                     continue;
                 }
 
-                byte[] bits;
-                if (_hydrated.Contains(conversation.id))
+                var bits = new byte[VnReadHistoryCodec.ByteLengthFor(capacity)];
+                var entries = conversation.dialogueEntries;
+                for (int e = 0; e < entries.Count; e++)
                 {
-                    bits = new byte[VnReadHistoryCodec.ByteLengthFor(capacity)];
-                    var entries = conversation.dialogueEntries;
-                    for (int e = 0; e < entries.Count; e++)
-                    {
-                        var entry = entries[e];
-                        if (entry == null || entry.id == 0) continue;
-                        VnReadHistoryCodec.SetStatus(bits, entry.id, FromDialogueLuaStatus(DialogueLua.GetSimStatus(entry)));
-                    }
-                }
-                else if (!_pending.TryGetValue(conversation.id, out bits))
-                {
-                    continue;   // 既没水合、也没存档数据 = 整本未读，不必写
+                    var entry = entries[e];
+                    if (entry == null || entry.id == 0) continue;
+                    VnReadHistoryCodec.SetStatus(bits, entry.id, FromDialogueLuaStatus(DialogueLua.GetSimStatus(entry)));
                 }
 
-                records.Add(new FVnReadRecord { conversationId = conversation.id, capacity = capacity, bits = bits });
+                records.Add(new FVnReadRecord
+                {
+                    conversationId = conversation.id,
+                    titleHash = VnReadHistoryCodec.HashTitle(conversation.Title),
+                    capacity = capacity,
+                    bits = bits,
+                });
             }
 
             return VnReadHistoryCodec.Encode(records);
@@ -192,7 +198,7 @@ namespace Ale.VnFramework
             List<FVnReadRecord> records;
             if (!VnReadHistoryCodec.TryDecode(encoded, out records, out error)) return false;
 
-            for (int i = 0; i < records.Count; i++) _pending[records[i].conversationId] = records[i].bits;
+            for (int i = 0; i < records.Count; i++) _pending[records[i].conversationId] = records[i];
             return true;
         }
 
@@ -223,53 +229,18 @@ namespace Ale.VnFramework
 
         #endregion
 
-        #region 剧本指纹
-
-        /// <summary>
-        /// 剧本结构指纹。存进存档，读档时不匹配就丢弃已读记录并告警。
-        ///
-        /// <para><b>为什么需要它。</b>本编码以「会话 ID + 节点 ID」为下标，而这两个 ID
-        /// 会随剧本的整库重导入（Chat Mapper / articy / CSV）而重编号，届时存档里的已读位
-        /// 会**静默错位**——玩家看到没读过的剧情被当作已读跳过，比丢掉记录更糟。</para>
-        ///
-        /// <para>日常的「追加剧情 / 删节点」不会触发：DS 编辑器分配节点 ID 用 <c>max + 1</c>
-        /// 且不回收，已有 ID 的含义不变。所以指纹只统计**会话 ID 与节点数**，
-        /// 对追加内容不敏感——那种情况靠位图长度自愈（多出来的节点读作未读，正确的方向）。</para>
-        /// </summary>
-        public static string BuildStamp()
-        {
-            var db = DialogueManager.masterDatabase;
-            if (db == null) return string.Empty;
-
-            // FNV-1a。要的是「变了能发现」，不是密码学强度。
-            const uint offset = 2166136261, prime = 16777619;
-            uint hash = offset;
-            System.Action<int> feed = v =>
-            {
-                for (int i = 0; i < 4; i++) { hash ^= (byte)(v >> (i * 8)); hash *= prime; }
-            };
-
-            var ids = new List<int>(db.conversations.Count);
-            for (int i = 0; i < db.conversations.Count; i++)
-            {
-                if (db.conversations[i] != null) ids.Add(i);
-            }
-            ids.Sort((a, b) => db.conversations[a].id.CompareTo(db.conversations[b].id));
-
-            foreach (var i in ids)
-            {
-                feed(db.conversations[i].id);
-                feed(db.conversations[i].dialogueEntries != null ? db.conversations[i].dialogueEntries.Count : 0);
-            }
-
-            var sb = new StringBuilder();
-            sb.Append(ids.Count).Append('-').Append(hash.ToString("X8"));
-            return sb.ToString();
-        }
-
-        #endregion
-
         #region 内部
+
+        // 存档里的记录还是不是这个会话的。没有记录时为 false，不告警。
+        private static bool IsSameConversation(FVnReadRecord record, Conversation conversation)
+        {
+            if (record.bits == null) return false;
+            if (record.titleHash == VnReadHistoryCodec.HashTitle(conversation.Title)) return true;
+
+            Debug.LogWarning($"剧情演出 >> 会话 {conversation.id}（{conversation.Title}）的标题与存档时不同，这一段的已读记录已丢弃，其余不受影响。" +
+                             "通常是剧情库被整库重新导入、会话 ID 已重编号，或会话改了名。");
+            return false;
+        }
 
         // 容量 = 最大节点 ID + 1。用最大 ID 而不是节点数：删过节点的会话 ID 是有空洞的。
         private static int CapacityOf(Conversation conversation)

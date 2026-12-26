@@ -79,18 +79,11 @@ namespace Ale.VnFramework
         public string readHistory;
 
         /// <summary>
-        /// 存档时的剧本结构指纹。载入时与当前剧本比对，不一致说明剧本被整库重导入过、
-        /// 会话与节点 ID 已重编号，已读记录会被丢弃并告警——静默错位比丢记录更糟。
-        /// 见 <see cref="VnReadHistory.BuildStamp"/>。
-        /// </summary>
-        public string readHistoryStamp;
-
-        /// <summary>
         /// 剧情分支选择（影响剧情走向的选项变量）。为 null 或空表示没有任何选择记录。
         ///
         /// <para>基类的 <c>GetSaveData</c> / <c>LoadSaveData</c> 不填不读这块——采集哪些变量、
         /// 何时回填，是宿主子类的事（哪些变量算「剧情选择」由宿主的剧本约定决定）。
-        /// 与 <see cref="readHistory"/> 不同，选择记录**不受**剧本指纹校验约束：
+        /// 与 <see cref="readHistory"/> 不同，选择记录**不受**会话标题校验约束：
         /// 变量按名字寻址，剧本重导入不会让它错位。</para>
         /// </summary>
         public List<VnStoryChoiceData> choices;

@@ -457,7 +457,7 @@ Dialogue System 的参数类型只有 Bool / Double / String / 数据库实体�
 > 表现为「快进一按就停」。本包会在运行时检测并补开 + 告警一次，但不如直接勾上。
 
 存档编码（`VnReadHistoryCodec`）：每个节点 **2 bit**，按会话打包成位图再 Base64；
-整个会话状态一致时**塌缩**成「会话 ID + 容量 + 状态」共 9 字节。1 万行剧本约 **2.4–4.4 KB**，
+整个会话状态一致时**塌缩**成「会话 ID + 标题校验 + 容量 + 状态」共 13 字节。1 万行剧本约 **2.4–4.4 KB**，
 而 DS 自带的 `SimX` 字符串格式同规模是 60–80 KB。
 
 留 2 bit 而不是 1 bit，是为了保住 `WasOffered` 与 `WasDisplayed` 的区别——
@@ -495,7 +495,7 @@ VnStoryManager.Instance.ResetAll();
 
 > **覆写点（1.6.0 起）**：三个方法均为 `virtual`。`VnStorySaveData.choices`
 > （分支选择：`List<VnStoryChoiceData>`，变量名 → 取值）由宿主子类在覆写里采集与回填——
-> 哪些变量算「剧情选择」是宿主剧本约定的事，基类不填不读；按名字寻址，不受剧本指纹校验约束。
+> 哪些变量算「剧情选择」是宿主剧本约定的事，基类不填不读；按名字寻址，不受会话标题校验约束。
 > 配套钩子 `OnConversationChoiceSelected(Subtitle)` 在玩家选中分支选项、其 Script 执行完毕后触发。
 > ⚠️ `LoadSaveData(null)` 会调 `ResetAll()`——覆写 `ResetAll` 时不要反过来调 `LoadSaveData`，会成环。
 
@@ -537,9 +537,11 @@ playback.StateChanged += RefreshMyIcons;
 - **剧本 `Sequence` 里手写的 `Delay()` / `AudioWait()` 不会被压缩**。本包只逐项调自己的补间与延时，
   不接管 Dialogue System 的全局时钟 `DialogueTime`（那是个静态量，一旦驱动中断会让 DS 时间冻结、
   对话卡死，代价太大）。
-- **已读记录以「会话 ID + 节点 ID」为下标**，剧本被**整库重导入**（Chat Mapper / articy / CSV）
-  会让 ID 重编号、记录错位。存档里带了剧本结构指纹，不匹配时会**丢弃记录并告警**，而不是静默用错。
-  日常的追加剧情、删节点不受影响——DS 分配节点 ID 用 `max + 1` 且不回收。
+- **已读记录以「会话 ID + 节点 ID」为下标**，每段另存会话标题的校验值。剧本被**整库重导入**
+  （Chat Mapper / articy / CSV）让 ID 重编号时，标题对不上的那几段会**被丢弃并告警**，其余保留。
+  日常的追加剧情、删节点不受影响——DS 分配节点 ID 用 `max + 1` 且不回收。**会话改名**会丢掉那一段。
+- **按章节动态加载剧情库**时，没加载的章节的已读会原样保留在存档里；但已经播过的章节要**先存档再卸载**，
+  它的已读在 Dialogue System 的 Lua 环境里，卸载时会一起清掉。
 - **中途改字速会跳字**，这是 DS 打字循环的行为（`goal = elapsed × cps`，`elapsed` 从行首累计）。
   本包只在行边界写字速，并在进入快进时先把当前行 `Stop()` 掉，正常使用中看不到。
 - **没有 `EventSystem` 时隐藏 UI 会被拒绝**并报错——藏起来之后点不了任何东西，那是软锁。
@@ -605,7 +607,7 @@ com.ale.vnframework/
 │   │   │                        ⚠ 在途补间用 Kill(false) 重起而非 Complete()——后者会同步
 │   │   │                        触发完成回调，把 StopStoryConversation / 角色出场提前引爆
 │   │   ├── IVnPlaybackRateReceiver.cs 可选契约：预制体自行跟随倍率
-│   │   ├── VnReadHistory.cs     已读记录：SimStatus 读写、惰性水合、剧本指纹
+│   │   ├── VnReadHistory.cs     已读记录：SimStatus 读写、惰性水合、会话标题校验
 │   │   ├── VnReadHistoryCodec.cs 2bit/节点 位图 ⇄ Base64（纯函数，无 Unity 依赖）
 │   │   ├── VnPlaybackSaveData.cs 存档 DTO
 │   │   ├── VnPlaybackButton.cs  按钮视图：开/关图切换、快进长按
@@ -987,7 +989,6 @@ public Canvas UiCanvas { get; }
 public sealed class VnReadHistory
 {
     public static void EnsureSimStatusEnabled();    // 检测并补开，顺带关掉 DS 自己的 SimStatus 存档
-    public static string BuildStamp();              // 剧本结构指纹
     public bool IsUnread(DialogueEntry entry);      // id == 0 的 START 结构节点恒为 false
     public void HydrateConversation(int conversationId);
     public void HydrateAll();

@@ -154,7 +154,6 @@ namespace Ale.VnFramework
             version = 1,
             settings = Playback ? Playback.GetSettings() : null,
             readHistory = ReadHistory.Encode(),
-            readHistoryStamp = VnReadHistory.BuildStamp(),
         };
 
         /// <summary>
@@ -166,9 +165,7 @@ namespace Ale.VnFramework
         /// <b>1.6.1 起，纯视图刷新是个例外</b>：本方法会在写入设置后自动调一次
         /// <c>Playback.NotifyStateChanged()</c>，按钮图标不必再由调用方手动刷新。
         /// 该事件只被按钮用来换图，不会回流进任何玩法逻辑。</para>
-        /// <para>覆写点：宿主子类在 base 之后回填自己的数据（典型是分支选择变量）。
-        /// ⚠️ base 在剧本指纹不一致时会提前 return（丢弃已读记录），但那只针对按节点 ID
-        /// 寻址的已读位图——按名字寻址的数据不受影响，子类应在 base 返回后照常回填。</para>
+        /// <para>覆写点：宿主子类在 base 之后回填自己的数据（典型是分支选择变量）。</para>
         /// </summary>
         public virtual void LoadSaveData(VnStorySaveData data)
         {
@@ -181,23 +178,9 @@ namespace Ale.VnFramework
             if (Playback)
             {
                 Playback.ApplySettings(data.settings);
-                // ⚠️ 通知必须紧跟在写入之后，不能挪到方法末尾——下面的剧本指纹分支会提前 return，
-                // 而设置在那之前就已经生效了，挂在尾部会让「指纹不一致」时按钮停在旧图标上。
                 // 按钮只读设置项（自动播放 / 档位 / 快进 / 新对话停止），与后面的已读记录无关，
                 // 所以此刻通知取到的状态已经是完整的。
                 Playback.NotifyStateChanged();
-            }
-
-            // 剧本被整库重导入过的话，会话与节点 ID 已重编号，位图会静默错位——
-            // 玩家会看到没读过的剧情被当作已读跳过。宁可丢掉记录也不能错位。
-            var currentStamp = VnReadHistory.BuildStamp();
-            if (!string.IsNullOrEmpty(data.readHistoryStamp) && data.readHistoryStamp != currentStamp)
-            {
-                Debug.LogWarning($"剧情演出 >> 存档里的剧本指纹（{data.readHistoryStamp}）与当前剧本（{currentStamp}）不一致，" +
-                                 "已读记录已被丢弃。这通常意味着剧情库被整库重新导入过（Chat Mapper / articy / CSV），" +
-                                 "会话与节点 ID 已重编号，沿用旧记录会导致已读状态错位。");
-                ReadHistory.ClearAll();
-                return;
             }
 
             string error;
@@ -633,7 +616,7 @@ namespace Ale.VnFramework
             return conversationNames;
         }
 
-        // ── Dialogue System 的消息处理器（以下四个） ─────────────────────────────
+        // ── Dialogue System 的消息处理器（以下五个） ─────────────────────────────
         //
         // 它们由 DialogueManager 经 BroadcastMessage **按方法名字符串**调用，代码里没有任何
         // 直接引用。两个后果，两条应对：
@@ -644,7 +627,7 @@ namespace Ale.VnFramework
         //    （本工程 Android 已是 IL2CPP）。故一律加 [Preserve]。
         // ② **可覆写**：Pixel Crushers 自己的组件把这些声明为 public virtual（其插件内有 32 处），
         //    子类得以拦截或扩展演出流程。本类此前是 private，比任何一个 PC 组件都严。
-        //    四个类都不是 sealed、当前也没有任何子类，故提升为 public virtual 纯属加法。
+        //    它们所在的类都不是 sealed、当前也没有任何子类，故提升为 public virtual 纯属加法。
         //
         // ⚠️ 覆写时务必调用 base，否则整条演出链路会断掉。
 
@@ -663,15 +646,22 @@ namespace Ale.VnFramework
             ClearStageIfPending();
 
             // TODO: 暂停当前BGM
+        }
 
-            // 把本段对话的已读状态推进 Lua。**必须在这里，不能更晚**：
-            // DialogueSystemController.StartConversation 里 :1178 广播本消息、:1179 才 GotoState(firstState)，
-            // 而首行的 SimStatus 是在 GotoState 之后的行准备阶段打的标。
-            // 若拖到 OnConversationLine 才水合，就会用存档数据把 DS 刚打好的「本行已显示」覆盖掉。
-            // lastConversationID 在 :1144 已经赋值，此刻可用。
+        /// <summary>
+        /// 当 Dialogue System 准备某一行。由它经 <c>SendMessage</c> 调用，早于给该行打「已显示」标记。
+        ///
+        /// <para>在这里把该行所属会话的已读状态推进 Lua。<b>不能挪到 <see cref="OnConversationStart"/></b>：
+        /// 跨会话链接进入的会话不发那条消息，它的已读会既不从存档恢复、也不写进存档；
+        /// 而指定入口节点开播时，首行的标记早在那条消息之前就打好了，再水合会把它覆盖回未读。</para>
+        /// <para>覆写点：<b>请调用 base</b>，否则已读记录不生效。</para>
+        /// </summary>
+        [Preserve]
+        public virtual void OnPrepareConversationLine(DialogueEntry entry)
+        {
+            if (entry == null) return;
             VnReadHistory.EnsureSimStatusEnabled();
-            var conversationId = DialogueManager.lastConversationID;
-            if (conversationId >= 0) ReadHistory.HydrateConversation(conversationId);
+            ReadHistory.HydrateConversation(entry.conversationID);
         }
 
         /// <summary>
