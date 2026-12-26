@@ -463,6 +463,21 @@ Dialogue System 的参数类型只有 Bool / Double / String / 数据库实体�
 留 2 bit 而不是 1 bit，是为了保住 `WasOffered` 与 `WasDisplayed` 的区别——
 DS 的 `emTagForOldResponses`（把选过的选项置灰）靠它工作。
 
+### 对话历史
+
+1.10.0 起。玩家看过的每一句自动记进 `VnStoryManager.Instance.Backlog`，从旧到新：
+
+```csharp
+foreach (VnBacklogEntry e in VnStoryManager.Instance.Backlog.Entries)
+    Debug.Log($"{e.Speaker}：{e.Text}{(e.IsChoice ? "（玩家所选）" : "")}");
+```
+
+- 台词是**显示时**的文本：已按当时的语言取好、变量已代入，保留颜色与表情，去掉了 `\.` 之类只给打字机用的停顿符号。
+  中途换语言时旧条目不会跟着变，要重新取文本的话按 `ConversationId` 与 `EntryId` 自己查剧情库。
+- 没有台词的行（只换背景之类）与被会话围栏拦下的行不记。
+- 最多保留的句数在 `VnStoryManager` 的「对话历史」里配，默认 200，满了丢最旧的。
+- 连播与前后几段剧情之间保留；`LoadSaveData` / `ResetAll` / `AbortVnStory` 时清空。**不写进存档**，读档后历史为空。
+
 ### 存档接口
 
 **本包只提供 Get / Set，不做 Load / Save**——落盘归宿主的存档系统。
@@ -607,6 +622,7 @@ com.ale.vnframework/
 │   │   ├── IVnPlaybackRateReceiver.cs 可选契约：预制体自行跟随倍率
 │   │   ├── VnReadHistory.cs     已读记录：SimStatus 读写、惰性水合、会话标题校验
 │   │   ├── VnReadHistoryCodec.cs 2bit/节点 位图 ⇄ Base64（纯函数，无 Unity 依赖）
+│   │   ├── VnBacklog.cs         对话历史：逐句记录说话人、台词、语音与所选选项
 │   │   ├── VnPlaybackSaveData.cs 存档 DTO
 │   │   ├── VnPlaybackButton.cs  按钮视图：开/关图切换、快进长按
 │   │   └── VnUiHider.cs         隐藏UI + 运行时自建的全屏点击捕获器（独立画布；对话画布被挂进别的画布时建在它旁边）
@@ -1013,6 +1029,17 @@ public virtual void LoadSaveData(VnStorySaveData data); // 覆盖语义，容忍
 public virtual void ResetAll();                          // 覆写里不要反调 LoadSaveData（成环）
 protected virtual void OnConversationChoiceSelected(Subtitle subtitle); // 分支选项落地（其 Script 已执行完毕）；基类空实现
 ```
+
+### 对话历史（`VnBacklog`）
+
+| 成员 | 说明 |
+|---|---|
+| `VnBacklog VnStoryManager.Backlog { get; }` | 对话历史。 |
+| `IReadOnlyList<VnBacklogEntry> Entries { get; }` | 全部条目，从旧到新。 |
+| `int Capacity { get; set; }` | 最多保留多少句，至少 1。改小时当场裁掉多出来的。 |
+| `void Add(VnBacklogEntry entry)` / `void Clear()` | 追加（宿主可插入自己的条目）与清空。 |
+| `VnBacklogEntry` | `ConversationId`、`EntryId`、`Speaker`、`Text`、`IsChoice`（玩家在选项菜单里选中的那句）、`Voices`（没有时为空列表）。 |
+| `FVnBacklogVoice` | `Key`、`Volume`、`Pitch`，可直接交给 `VnStoryAudio.Play(EVnAudioCategory.Voice, …)` 重听。 |
 
 ### `VnPlaybackButton` / `VnUiHider`
 

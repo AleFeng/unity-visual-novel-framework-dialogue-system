@@ -139,6 +139,28 @@ namespace Ale.VnFramework.Tests
         }
 
         public static string[] Line(params string[] fields) => fields;
+
+        /// <summary>一句台词 → 两个选项 → 汇合到最后一句。节点编号：1 = 开头，2 / 3 = 选项，4 = 结尾。</summary>
+        public static Conversation Choice(int id, string title)
+        {
+            var conversation = Conversation(id, title, Line(), Line(), Line(), Line());
+            var entries = conversation.dialogueEntries;
+            for (int i = 1; i <= 3; i++) entries[i].outgoingLinks.Clear();
+            for (int i = 2; i <= 3; i++)
+            {
+                entries[i].ActorID = 1;
+                entries[i].ConversantID = 2;
+                entries[i].DialogueText = title + "-Option" + (i - 1);
+                entries[1].outgoingLinks.Add(new Link(id, 1, id, i));
+                entries[i].outgoingLinks.Add(new Link(id, i, id, 4));
+            }
+            entries[4].DialogueText = title + "-End";
+            return conversation;
+        }
+
+        /// <summary>等价于玩家点选项菜单里的第几项（从 0 起）。</summary>
+        public void Choose(int index) => DialogueManager.conversationView.SelectResponse(
+            new SelectedResponseEventArgs(DialogueManager.currentConversationState.pcResponses[index]));
     }
 
     /// <summary>只负责存在的对话 UI。</summary>

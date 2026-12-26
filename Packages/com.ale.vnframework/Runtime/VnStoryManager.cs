@@ -134,6 +134,43 @@ namespace Ale.VnFramework
         public VnReadHistory ReadHistory => _readHistory ?? (_readHistory = new VnReadHistory());
         #endregion
 
+        #region 对话历史
+        [Header("对话历史")]
+        [Tooltip("对话历史最多保留多少句，满了丢最旧的。")]
+        [SerializeField] private int backlogCapacity = 200;
+
+        private VnBacklog _backlog;
+
+        /// <summary>对话历史：玩家看过的台词，从旧到新。</summary>
+        public VnBacklog Backlog => _backlog ?? (_backlog = new VnBacklog(backlogCapacity));
+
+        /// <summary>
+        /// 把这一行记进对话历史。没有台词的行（只换背景之类）不记。
+        /// </summary>
+        private void RecordBacklog(Subtitle subtitle)
+        {
+            // 停顿符号只对打字机有意义，历史里会原样显示出来
+            var text = UITools.StripRPGMakerCodes(subtitle.formattedText?.text);
+            if (string.IsNullOrWhiteSpace(text)) return;
+
+            // 上一步是选项菜单、这一行又由玩家说出，就是玩家选中的那一项。
+            // 只看前者不够：选项本身没有文本时 Dialogue System 不清这个标记，会顺延到后面的台词
+            var view = DialogueManager.conversationView;
+            bool isChoice = view != null && view.LastModeWasResponseMenu && subtitle.speakerInfo.isPlayer;
+
+            List<FVnBacklogVoice> voices = null;
+            foreach (var fieldTitle in audioVoiceFieldTitle)
+            {
+                if (!TryParseAudioParam(Field.LookupValue(subtitle.dialogueEntry.fields, fieldTitle),
+                        out var key, out var volume, out var pitch, out _)) continue;
+                (voices ?? (voices = new List<FVnBacklogVoice>())).Add(new FVnBacklogVoice(key, volume, pitch));
+            }
+
+            Backlog.Add(new VnBacklogEntry(subtitle.dialogueEntry.conversationID, subtitle.dialogueEntry.id,
+                subtitle.speakerInfo.Name, text, isChoice, voices));
+        }
+        #endregion
+
         #region 存档接口
         /// <summary>
         /// 对话 UI 所在的画布。<see cref="VnUiHider"/> 靠它实现「隐藏所有 UI」。
@@ -179,6 +216,7 @@ namespace Ale.VnFramework
                 return;
             }
 
+            Backlog.Clear();
             if (Playback)
             {
                 Playback.ApplySettings(data.settings);
@@ -204,6 +242,7 @@ namespace Ale.VnFramework
         public virtual void ResetAll()
         {
             ReadHistory.ClearAll();
+            Backlog.Clear();
             if (Playback)
             {
                 Playback.ResetToDefaults();
@@ -511,6 +550,7 @@ namespace Ale.VnFramework
         ///   <item>停掉黑幕转场（转场回调不再兑现），揭掉黑幕。</item>
         ///   <item>停掉 Dialogue System 正在进行的对话（照常派发 <c>OnConversationEnd</c>），撤会话围栏。</item>
         ///   <item>对话框立刻透明、不挡点击（不淡出），清舞台（头像、背景、角色与特效、音频），隐藏 UI 的恢复显示。</item>
+        ///   <item>清空对话历史。</item>
         /// </list>
         /// <para>与 <see cref="StopVnStory"/> 的分工：剧情途中暂时离开、之后还要接着播时用 <c>StopVnStory(false)</c>（淡出、保留对话）；
         /// 正常收场用 <c>StopVnStory()</c>（淡出完再停对话、触发播完回调）。<c>StopVnStory(false)</c> 之后对话仍在进行，
@@ -552,6 +592,7 @@ namespace Ale.VnFramework
             // 清舞台：对话结束时留在场上的、还没结束的，一并清掉
             _isStageClearPending = true;
             ClearStageIfPending();
+            Backlog.Clear();
 
             ShowHiddenUi();
         }
@@ -794,6 +835,9 @@ namespace Ale.VnFramework
                 StopVnStory();
                 return;
             }
+
+            // 记进对话历史
+            RecordBacklog(subtitle);
 
             // 处理 对话变化
             OnConversationLineDialogueChange(subtitle);
@@ -3247,6 +3291,20 @@ namespace Ale.VnFramework
 
         #region 音频 播放与停止
         /// <summary>
+        /// 解析音频参数 <c>Key|音量|音调|延迟</c>，没填的音量与音调补成 1。没有配音频时返回 false。
+        /// </summary>
+        private static bool TryParseAudioParam(string audioParam, out string audioKey, out float volume, out float pitch, out float delay)
+        {
+            if (!ParseStringAndThreeFloat(audioParam, out audioKey, out volume, out pitch, out delay)) return false;
+
+            // 判据是 < 0 而不是 <= 0：解析器的「没配」哨兵是 -1，0 是一个合法取值。
+            // 用 <= 0 的话「音量 0」（本意静音）会被当成没配、反而放成满音量；负音调（倒放）也表达不出来。
+            volume = volume < 0f ? 1f : volume; // 音量 默认 1.0f
+            pitch = Mathf.Approximately(pitch, -1f) ? 1f : pitch; // 音调 默认 1.0f。影响 播放速度 和 音高。
+            return true;
+        }
+
+        /// <summary>
         /// 播放 背景音乐。
         /// </summary>
         /// <param name="audioFieldTitle">音频 字段标题</param>
@@ -3254,18 +3312,8 @@ namespace Ale.VnFramework
         private void PlayBGMByParam(string audioFieldTitle, string audioParam)
         {
             // 解析音频参数，获取音频Key和延迟时间
-            if (ParseStringAndThreeFloat
-            (
-                audioParam, out var audioKey, 
-                out var volume, out var pitch, out var delay
-            ))
+            if (TryParseAudioParam(audioParam, out var audioKey, out var volume, out var pitch, out var delay))
             {
-                // 默认参数
-                // 判据是 < 0 而不是 <= 0：解析器的「没配」哨兵是 -1，0 是一个合法取值。
-                // 用 <= 0 的话「音量 0」（本意静音）会被当成没配、反而放成满音量；负音调（倒放）也表达不出来。
-                volume = volume < 0f ? 1f : volume; // 音量 默认 1.0f
-                pitch = Mathf.Approximately(pitch, -1f) ? 1f : pitch; // 音调 默认 1.0f。影响 播放速度 和 音高。
-
                 // 跨行去重：这个通道已经在放同一首，连续几行配同一首是常见写法。
                 // 后端不管这件事（见 IVnAudioBackend），再播一次就会从头放起
                 var bgm = (audioKey, volume, pitch);
@@ -3352,17 +3400,8 @@ namespace Ale.VnFramework
         private void PlaySfxByParam(EVnAudioCategory category, string audioFieldTitle, string audioParam)
         {
             // 解析音频参数，获取音频Key和延迟时间
-            if (ParseStringAndThreeFloat
-            (
-                audioParam, out var audioKey, 
-                out var volume,out var pitch, out var delay
-            ))
+            if (TryParseAudioParam(audioParam, out var audioKey, out var volume, out var pitch, out var delay))
             {
-                // 默认参数
-                // 判据是 < 0 而不是 <= 0：解析器的「没配」哨兵是 -1，0 是一个合法取值。
-                // 用 <= 0 的话「音量 0」（本意静音）会被当成没配、反而放成满音量；负音调（倒放）也表达不出来。
-                volume = volume < 0f ? 1f : volume; // 音量 默认 1.0f
-                pitch = Mathf.Approximately(pitch, -1f) ? 1f : pitch; // 音调 默认 1.0f。影响 播放速度 和 音高。
                 // 延迟播放
                 if (delay > 0f)
                 {

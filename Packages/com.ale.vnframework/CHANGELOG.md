@@ -9,6 +9,13 @@
 > `PixelCrushers.DialogueSystem.VnStoryFramework` → `Ale.VnFramework`。脚本 `.meta` 的 GUID 全部保留，
 > 既有场景与预制体的组件引用不受影响。**升级前请先读下方「⚠ 前置条件」。**
 
+## [Unreleased]
+
+### 新增
+
+- **对话历史**：`VnStoryManager.Backlog` 逐句记下玩家看过的台词，含说话人、富文本台词、是否为玩家所选与本行语音。
+  条数上限在 Inspector 配（默认 200）。连播与前后几段剧情之间保留，读档、开新游戏与 `AbortVnStory` 时清空，不写进存档。
+
 ## [1.9.0] - 2026-12-26
 
 修掉一批会让剧情卡死、丢已读、漏资源的问题，已读记录换了存档格式。升级前先看下面的「破坏性变更」。
