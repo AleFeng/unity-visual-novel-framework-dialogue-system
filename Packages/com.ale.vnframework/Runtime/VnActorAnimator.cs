@@ -646,7 +646,7 @@ namespace Ale.VnFramework
         /// 销毁它时同样不能把在途粒子拦腰截断。<c>VnStoryManager</c> 的降级销毁路径调用的就是本方法。</para>
         /// </summary>
         /// <param name="root">要扫描的根物体。本组件传粒子根节点，无组件时由外部传整个实例。</param>
-        /// <param name="delay">需要等待的时长（秒）。返回 false 时为 -1。</param>
+        /// <param name="delay">需要等待的时长（演出倍率 1 下的秒数，由 <see cref="VnTween"/> 计时）。返回 false 时为 -1。</param>
         /// <returns>子树内是否存在（激活的）粒子系统。</returns>
         internal static bool StopParticlesAndGetDelay(GameObject root, out float delay)
         {
@@ -663,7 +663,10 @@ namespace Ale.VnFramework
             {
                 // 只停发射、不清除已有粒子，让它们自然播完
                 ps.Stop(true, ParticleSystemStopBehavior.StopEmitting);
-                maxLifetime = Mathf.Max(maxLifetime, ps.main.startLifetime.constantMax);
+                // 粒子按自己的 simulationSpeed 老化。它当前的值已含演出倍率，而等待用的延时本身也跟随倍率，要除回去
+                float speed = ps.main.simulationSpeed / VnPlaybackRate.Playback;
+                float lifetime = ps.main.startLifetime.constantMax;
+                maxLifetime = Mathf.Max(maxLifetime, speed > 0f ? lifetime / speed : lifetime);
             }
             delay = maxLifetime;
 

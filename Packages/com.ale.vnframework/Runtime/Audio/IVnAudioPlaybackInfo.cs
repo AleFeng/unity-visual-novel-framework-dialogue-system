@@ -34,7 +34,7 @@ namespace Ale.VnFramework
         /// </summary>
         /// <param name="category">音频类别。</param>
         /// <param name="audioKey">音频 Key。</param>
-        /// <param name="rate">倍速。1 为常速。</param>
+        /// <param name="rate">倍速，已乘上剧本给这条音频配的音调（没配就是 1），与播放时传的 <c>pitch</c> 同一含义，直接写即可。</param>
         void SetPlaybackRate(EVnAudioCategory category, string audioKey, float rate);
     }
 }

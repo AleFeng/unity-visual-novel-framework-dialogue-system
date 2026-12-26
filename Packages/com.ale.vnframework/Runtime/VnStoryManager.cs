@@ -227,31 +227,38 @@ namespace Ale.VnFramework
         private void OnPlaybackRateChanged(float rate)
         {
             ApplyPlaybackRateToActors(rate);
-            ApplyPlaybackRateToVoice(rate);
+            ApplyPlaybackRateToVoice();
         }
 
         /// <summary>
-        /// 把演出倍率推给场上所有角色与特效实例。新实例出场时也应调一次，
-        /// 否则快进途中加载出来的角色会以常速播放。
+        /// 把演出倍率推给场上所有角色、特效与头像预制体。快进途中加载出来的新实例由加载处单独应用。
         /// </summary>
         public void ApplyPlaybackRateToActors(float rate)
         {
-            foreach (var kvp in _mapActorAnimator)
-            {
-                var instance = kvp.Value.PrefabInstance;
-                if (!instance) continue;
+            foreach (var kvp in _mapActorAnimator) ApplyPlaybackRateToInstance(kvp.Value.PrefabInstance, rate);
+            ApplyPlaybackRateToInstance(_dialogueHeadPrefabLoadData.PrefabInstance, rate);
+        }
 
-                // 先找可选契约的实现者（本包的 VnActorAnimator 实现了它，第三方组件也可以）。
-                // 找得到就交给它自己决定怎么缩放后端——它会正确缓存作者基准值。
-                var receivers = instance.GetComponentsInChildren<IVnPlaybackRateReceiver>(true);
-                if (receivers.Length > 0)
-                {
-                    foreach (var receiver in receivers) receiver.OnVnPlaybackRateChanged(rate);
-                }
-                else
-                {
-                    ApplyPlaybackRateToPlainInstance(instance, rate);
-                }
+        // 常速时不必动它：没挂接收组件的预制体是绝对赋值，会冲掉作者配的速度
+        private static void ApplyPlaybackRateToNewInstance(GameObject instance)
+        {
+            if (!Mathf.Approximately(VnPlaybackRate.Playback, 1f)) ApplyPlaybackRateToInstance(instance, VnPlaybackRate.Playback);
+        }
+
+        private static void ApplyPlaybackRateToInstance(GameObject instance, float rate)
+        {
+            if (!instance) return;
+
+            // 先找可选契约的实现者（本包的 VnActorAnimator 实现了它，第三方组件也可以）。
+            // 找得到就交给它自己决定怎么缩放后端——它会正确缓存作者基准值。
+            var receivers = instance.GetComponentsInChildren<IVnPlaybackRateReceiver>(true);
+            if (receivers.Length > 0)
+            {
+                foreach (var receiver in receivers) receiver.OnVnPlaybackRateChanged(rate);
+            }
+            else
+            {
+                ApplyPlaybackRateToPlainInstance(instance, rate);
             }
         }
 
@@ -2071,6 +2078,8 @@ namespace Ale.VnFramework
             if (_dialogueHeadPrefabLoadData.PrefabInstance &&
                 _dialogueHeadPrefabLoadData.AssetAddress == headAssetPrefabAddress)
             {
+                // 上一行配的延迟显示还没到点：现在就显示。留着它的话，到点时会把头像改回上一行的表情
+                _dialogueHeadPrefabDelayTween.Complete();
                 ReparentDialogueHeadPrefab(anchor);
                 SetDialogueHeadPrefabAnim(_dialogueHeadPrefabLoadData, headAnimParam);
                 return;
@@ -2130,6 +2139,7 @@ namespace Ale.VnFramework
                     ActorAnimator = headAnimator
                 };
                 _dialogueHeadPrefabLoadData = loadData;
+                ApplyPlaybackRateToNewInstance(headPrefabInstance);
 
                 if (delay > 0f)
                 {
@@ -2180,11 +2190,6 @@ namespace Ale.VnFramework
         /// <param name="headAnimParam">头像动画组</param>
         private void SetDialogueHeadPrefabAnim(FActorPrefabLoadData loadData, string headAnimParam)
         {
-            if (!loadData.PrefabInstance) return;
-
-            // 实例可能还停在未激活状态（上一行走的是延迟显示，或延时尚未到点）
-            if (!loadData.PrefabInstance.activeSelf) loadData.PrefabInstance.SetActive(true);
-
             if (!loadData.ActorAnimator) return;
 
             // 字段缺失时什么都不做——沿用当前状态。
@@ -2672,8 +2677,8 @@ namespace Ale.VnFramework
         #region 角色 加载与卸载
         // 已加载的 角色预制体 表。key=字段标题，value=加载数据
         private readonly Dictionary<string, FActorPrefabLoadData> _mapActorAnimator = new Dictionary<string, FActorPrefabLoadData>();
-        // 延迟激活的Actor的 延时句柄列表
-        private readonly List<ToolkitTweenHandle> _actorInitDelayTweens = new List<ToolkitTweenHandle>();
+        // 延时出场中的槽位。key=字段标题，value=延时句柄
+        private readonly Dictionary<string, ToolkitTweenHandle> _actorInitDelayTweens = new Dictionary<string, ToolkitTweenHandle>();
         // 各槽位最近一次加载 / 卸载请求的序号。key=字段标题。
         // 加载是异步的，在途期间映射表里还没有该槽位：此时发出的卸载、换预制体或对话结束都扫不到它，
         // 加载回来后实例照样挂进槽位，成了没人管的孤儿（同一帧连推多句时必现）。
@@ -2697,9 +2702,6 @@ namespace Ale.VnFramework
         /// <param name="subtitle"></param>
         private void OnConversationLineActorChange(Subtitle subtitle)
         {
-            // 停止所有 延迟激活的Actor的Tween。
-            StopAllActorDelayTweens();
-            
             for (int i = 0; i < actorFieldTitle.Length; i++)
             {
                 // 获取 角色预制体
@@ -2740,18 +2742,13 @@ namespace Ale.VnFramework
         }
         
         /// <summary>
-        /// 停止所有 延迟激活的Actor的延时。
+        /// 该槽位还在等延时出场的话，立刻出场。Complete 是同步的，返回时角色已落位、激活。
         /// </summary>
-        private void StopAllActorDelayTweens()
+        private void CompleteActorInitDelay(string actorFieldTitleName)
         {
-            // 停止所有延迟激活的Actor的延时。
-            // 倒序索引遍历而非 foreach：Kill 虽不触发回调，但与 CompleteAllBGMDelayTweens 保持同一写法，
-            // 避免日后有人改成 Complete() 时踩到「遍历中回调改集合」的 InvalidOperationException。
-            for (int i = _actorInitDelayTweens.Count - 1; i >= 0; i--)
-            {
-                _actorInitDelayTweens[i].Kill();
-            }
-            _actorInitDelayTweens.Clear();
+            if (!_actorInitDelayTweens.TryGetValue(actorFieldTitleName, out var delayTween)) return;
+            _actorInitDelayTweens.Remove(actorFieldTitleName);
+            delayTween.Complete();
         }
         
         /// <summary>
@@ -2760,9 +2757,6 @@ namespace Ale.VnFramework
         /// <returns></returns>
         private void ClearAllActors()
         {
-            // 停止所有延迟激活的Actor的延时
-            StopAllActorDelayTweens();
-
             // 作废所有槽位在途的加载：它们还不在映射表里，下面的卸载循环扫不到
             foreach (var slot in new List<string>(_actorSlotRequestSerial.Keys))
             {
@@ -2809,6 +2803,11 @@ namespace Ale.VnFramework
             // 检查 是否已经加载过 该角色预制体
             if (_mapActorAnimator.TryGetValue(actorFieldTitleName, out var actorPrefabLoadData))
             {
+                // 上一行配的延时出场还没到点、玩家就翻过来了，而本行仍留着这个角色：立刻让它出场。
+                // 不能取消——本行多半没写角色字段，取消的话它从此再也不会出现。要换掉它时由下面的卸载取消。
+                if (string.IsNullOrEmpty(actorAssetPrefab) || actorPrefabLoadData.AssetAddress == actorAssetPrefabAddress)
+                    CompleteActorInitDelay(actorFieldTitleName);
+
                 // 角色预制体指定为空，或者与已加载的相同，直接进行设置
                 if (string.IsNullOrEmpty(actorAssetPrefab))
                 {
@@ -2882,22 +2881,14 @@ namespace Ale.VnFramework
                     ActorAnimator = actorAnimator
                 };
                 _mapActorAnimator[actorFieldTitleName] = actorAnimsLoadData;
+                ApplyPlaybackRateToNewInstance(actorPrefabInstance);
                 
                 if (delay > 0f)
                 {
                     // 延迟设置角色预制体
-                    // 使用单元素持有器引用句柄，避免闭包捕获外部被修改的变量。
-                    var tweenHolder = new ToolkitTweenHandle[1];
-                    tweenHolder[0] = VnTween.DelayedCall(delay, () =>
-                    {
-                        // 设置角色预制体
-                        InitActorPrefab(actorAnimsLoadData, actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam);
-                        // 从延迟句柄列表中移除
-                        _actorInitDelayTweens.Remove(tweenHolder[0]);
-                    }, unscaled: false);
-                    // 仅登记真正在途的句柄：delay ≤ 0 会同步跑完回调并返回空句柄，
-                    // 此时上面的 Remove 已先于 Add 执行，不加守卫会留下永不移除的僵尸条目。
-                    if (tweenHolder[0].IsActive) _actorInitDelayTweens.Add(tweenHolder[0]);
+                    _actorInitDelayTweens[actorFieldTitleName] = VnTween.DelayedCall(delay,
+                        () => InitActorPrefab(actorAnimsLoadData, actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam),
+                        unscaled: false);
                 }
                 else
                 {
@@ -2918,6 +2909,8 @@ namespace Ale.VnFramework
         {
             // 先作废该槽位在途的加载：还没加载回来时映射表里没有条目，下面会直接返回
             BumpActorSlotRequest(actorFieldTitleName);
+            // 取消还没到点的延时出场
+            if (_actorInitDelayTweens.TryGetValue(actorFieldTitleName, out var delayTween)) delayTween.Kill();
 
             if (!_mapActorAnimator.TryGetValue(actorFieldTitleName, out var actorPrefabLoadData)) return;
 
@@ -3246,10 +3239,10 @@ namespace Ale.VnFramework
         
         // 记录 背景音乐-字段标题 到 音频Key 的映射表。用于停止上个对话行播放的背景音乐。
         private readonly Dictionary<string, string> _dicBgmFieldTitleToAudioKey = new Dictionary<string, string>();
-        // 记录 音频-字段标题 到 (音频Key, 音频类别) 的映射表。进入到新的对话行时，停止所有上个对话行播放的音频。
+        // 记录 音频-字段标题 到 (音频Key, 音频类别, 剧本配的音调) 的映射表。进入到新的对话行时，停止所有上个对话行播放的音频。
         // 之所以连类别一起记：环境音 / 音效 / 语音共用这张表，而停止时要把正确的类别回传给后端。
-        private readonly Dictionary<string, (string Key, EVnAudioCategory Category)> _dicSfxFieldTitleToAudioKey
-            = new Dictionary<string, (string, EVnAudioCategory)>();
+        private readonly Dictionary<string, (string Key, EVnAudioCategory Category, float Pitch)> _dicSfxFieldTitleToAudioKey
+            = new Dictionary<string, (string, EVnAudioCategory, float)>();
         // 记录 背景音乐 延迟播放的 延时句柄。
         private readonly List<ToolkitTweenHandle> _bgmDelayTweens = new List<ToolkitTweenHandle>();
         // 记录 音效音频 延迟播放的 延时句柄。
@@ -3340,7 +3333,7 @@ namespace Ale.VnFramework
                         // 从 延迟播放的 句柄列表中 移除
                         _bgmDelayTweens.Remove(tweenHolder[0]);
                     }, unscaled: false);
-                    // 记录 延迟播放的 句柄。仅登记真正在途的（见 LoadActorPrefab 处的同款守卫说明）
+                    // 记录 延迟播放的 句柄。仅登记真正在途的：退出播放时起不了补间，返回的是空句柄
                     if (tweenHolder[0].IsActive) _bgmDelayTweens.Add(tweenHolder[0]);
                 }
                 else
@@ -3436,11 +3429,11 @@ namespace Ale.VnFramework
                         // 延时本身会被倍率压缩，等它到期时倍率可能已经变了。
                         VnStoryAudio.Play(category, audioKey, volume, EffectiveAudioPitch(category, pitch));
                         // 记录 音频Key 与类别
-                        _dicSfxFieldTitleToAudioKey[audioFieldTitle] = (audioKey, category);
+                        _dicSfxFieldTitleToAudioKey[audioFieldTitle] = (audioKey, category, pitch);
                         // 从 延迟播放的 句柄列表中 移除
                         _sfxDelayTweens.Remove(tweenHolder[0]);
                     }, unscaled: false);
-                    // 记录 延迟播放的 句柄。仅登记真正在途的（见 LoadActorPrefab 处的同款守卫说明）
+                    // 记录 延迟播放的 句柄。仅登记真正在途的：退出播放时起不了补间，返回的是空句柄
                     if (tweenHolder[0].IsActive) _sfxDelayTweens.Add(tweenHolder[0]);
                 }
                 else
@@ -3448,7 +3441,7 @@ namespace Ale.VnFramework
                     // 立即 播放音频
                     VnStoryAudio.Play(category, audioKey, volume, EffectiveAudioPitch(category, pitch));
                     // 记录 音频Key 与类别
-                    _dicSfxFieldTitleToAudioKey[audioFieldTitle] = (audioKey, category);
+                    _dicSfxFieldTitleToAudioKey[audioFieldTitle] = (audioKey, category, pitch);
                 }
             }
         }
@@ -3504,12 +3497,13 @@ namespace Ale.VnFramework
         /// 把演出倍率作用到<b>已经在播</b>的语音上。新播的语音由
         /// <see cref="EffectiveAudioPitch"/> 在播放瞬间直接算进 pitch，不走这里。
         /// </summary>
-        private void ApplyPlaybackRateToVoice(float rate)
+        private void ApplyPlaybackRateToVoice()
         {
             foreach (var kvp in _dicSfxFieldTitleToAudioKey)
             {
                 if (kvp.Value.Category != EVnAudioCategory.Voice) continue;
-                VnStoryAudio.SetPlaybackRate(EVnAudioCategory.Voice, kvp.Value.Key, rate);
+                VnStoryAudio.SetPlaybackRate(EVnAudioCategory.Voice, kvp.Value.Key,
+                    EffectiveAudioPitch(EVnAudioCategory.Voice, kvp.Value.Pitch));
             }
         }
 
