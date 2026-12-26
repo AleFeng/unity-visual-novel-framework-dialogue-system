@@ -40,6 +40,8 @@ namespace Ale.VnFramework
         private readonly List<KeyValuePair<Canvas, bool>> _hidden = new List<KeyValuePair<Canvas, bool>>();
 
         private VnHideUiCatcher _catcher;
+        // 隐藏前占着焦点的物体，恢复时还回去
+        private GameObject _selectedBefore;
 
         /// <summary>当前是否处于隐藏状态。</summary>
         public bool IsHidden { get; private set; }
@@ -103,7 +105,11 @@ namespace Ale.VnFramework
                 canvas.enabled = false;
             }
 
-            if (_catcher) _catcher.gameObject.SetActive(true);
+            if (_catcher)
+            {
+                _catcher.gameObject.SetActive(true);
+                _selectedBefore = VnUiFocus.Take(_catcher.gameObject);
+            }
 
             IsHidden = true;
             SetPlaybackPaused(true);
@@ -122,7 +128,12 @@ namespace Ale.VnFramework
             }
             _hidden.Clear();
 
-            if (_catcher) _catcher.gameObject.SetActive(false);
+            if (_catcher)
+            {
+                VnUiFocus.GiveBack(_catcher.gameObject, _selectedBefore);
+                _catcher.gameObject.SetActive(false);
+            }
+            _selectedBefore = null;
 
             IsHidden = false;
             SetPlaybackPaused(false);
@@ -219,8 +230,9 @@ namespace Ale.VnFramework
     ///
     /// <para>用 <see cref="IPointerClickHandler"/> 而不是 PointerDown：click 要求按下与抬起在同一对象上，
     /// 拖拽经过时不会误触恢复。</para>
+    /// <para>隐藏期间它占着焦点，键盘、手柄按“确认”或“取消”同样恢复；不占着的话，“确认”会落到看不见的继续按钮上，把台词翻过去。</para>
     /// </summary>
-    public class VnHideUiCatcher : MonoBehaviour, IPointerClickHandler
+    public class VnHideUiCatcher : MonoBehaviour, IPointerClickHandler, ISubmitHandler, ICancelHandler
     {
         private VnUiHider _owner;
 
@@ -232,5 +244,19 @@ namespace Ale.VnFramework
         {
             if (_owner) _owner.Show();
         }
+
+        /// <inheritdoc/>
+        public void OnSubmit(BaseEventData eventData)
+        {
+            if (_owner) _owner.Show();
+        }
+
+        /// <inheritdoc/>
+        public void OnCancel(BaseEventData eventData)
+        {
+            if (_owner) _owner.Show();
+        }
+
+        private void LateUpdate() => VnUiFocus.TryKeep(gameObject);
     }
 }

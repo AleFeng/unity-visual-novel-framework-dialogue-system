@@ -32,10 +32,11 @@ namespace Ale.VnFramework
     /// <para><b>走 EventSystem 的指针事件，不碰输入系统。</b>本包不引用 Input System，
     /// 而旧版 <c>UnityEngine.Input</c> 在启用了新输入系统的工程里直接抛异常；
     /// <c>IPointerDownHandler</c> 一族由 EventSystem 派发，两种后端通吃。</para>
+    /// <para>要用键盘、手柄操作，再挂一个 <see cref="VnPlaybackSelectable"/>，选中后按“确认”生效。</para>
     /// </summary>
     [RequireComponent(typeof(Image))]
     public class VnPlaybackButton : MonoBehaviour,
-        IPointerDownHandler, IPointerUpHandler, IPointerExitHandler, IPointerClickHandler
+        IPointerDownHandler, IPointerUpHandler, IPointerExitHandler, IPointerClickHandler, ISubmitHandler
     {
         [Header("用途")]
         [Tooltip("这个按钮做什么。快进是长按，其余是点击。")]
@@ -180,8 +181,26 @@ namespace Ale.VnFramework
         public void OnPointerClick(PointerEventData eventData)
         {
             // 快进只认按下 / 松开，不响应点击——否则一次长按会在松手时再触发一遍。
-            if (kind == EVnPlaybackButtonKind.FastForward) return;
+            if (kind != EVnPlaybackButtonKind.FastForward) Activate();
+        }
 
+        /// <summary>键盘、手柄的“确认”。快进收不到松开，改成按一下开、再按一下停。</summary>
+        public void OnSubmit(BaseEventData eventData)
+        {
+            if (kind != EVnPlaybackButtonKind.FastForward)
+            {
+                Activate();
+                return;
+            }
+            var controller = Controller;
+            if (!controller) return;
+            if (controller.IsFastForwarding && !controller.IsSkipping) controller.EndFastForward();
+            else controller.BeginFastForward();
+            Refresh();
+        }
+
+        private void Activate()
+        {
             switch (kind)
             {
                 case EVnPlaybackButtonKind.AutoPlay: Controller?.ToggleAutoPlay(); break;

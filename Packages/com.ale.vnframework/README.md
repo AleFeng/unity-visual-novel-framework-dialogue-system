@@ -533,7 +533,7 @@ foreach (VnBacklogEntry e in VnStoryManager.Instance.Backlog.Entries)
 - 里面放一个滚动列表，内容物体挂 `VerticalLayoutGroup` 与 `ContentSizeFitter`，再放一个条目模板挂 `VnBacklogItem`
   （说话人、台词、“玩家所选”标记、重听按钮，除台词外都可以不配）。
 - 打开方式：`VnPlaybackButton` 用途选 `Backlog` 并指定面板，或自己调 `Open()` / `Close()` / `Toggle()`。本包不绑按键，
-  滚轮上滑、Esc 关闭这类由宿主接。
+  滚轮上滑这类由宿主接；键盘与手柄的操作见[键盘与手柄](#键盘与手柄)。
 - 没有演出、对话界面还在淡入、正在收场或有黑幕转场时，`Open()` 不响应。开始收场（`StopVnStory` / `PlayStoryOutroTransition` /
   `AbortVnStory`）时面板自动关闭，收场照常走完。
 - 剧情在打开前已被宿主暂停时，关闭面板不会替宿主恢复。面板开着时宿主调了 `Resume()`（关掉自己的暂停菜单），剧情仍会停着，等面板关闭才继续。
@@ -603,6 +603,19 @@ playback.StateChanged += RefreshMyIcons;
 
 **快进必须自己保证 `Begin` / `End` 成对**。样例的 `VnPlaybackButton` 为此做了三重兜底：
 指针移出按钮、组件被禁用、对话结束，都会强制收回。
+
+### 键盘与手柄
+
+1.12.0 起。样例已经配好：方向键（或手柄摇杆、十字键）从继续按钮移到右下角的按钮条，“确认”生效。
+
+- **播放按钮**：除 `VnPlaybackButton` 外再挂一个 `VnPlaybackSelectable`，才能被选中。选中之后焦点一直留着，直到玩家自己移开；
+  鼠标点击不会选中它，只用鼠标时和没挂一样。快进没有“松开”，改成按一下开、再按一下停。
+- **怎么移到按钮条**：继续按钮铺满全屏，自动导航找不到按钮条，要在它的 Navigation 里选 Explicit，把 Select On Down / Right 指到某个播放按钮。
+- **隐藏 UI**：隐藏期间按“确认”或“取消”恢复，不会把看不见的台词翻过去。
+- **对话历史面板**：打开后上下逐句移动，“确认”重听那一句，“取消”关闭，焦点回到打开前的位置。条目上的 `Cursor Mark` 是移到时才显示的底色。
+- **键盘要多配一处**：Dialogue Manager 上 `Input Device Manager` 的 `Key Input Switches Mode To` 默认是 `Mouse`，按键盘不会自动选中继续按钮，改成 `Keyboard` 即可。手柄不用改。
+
+按哪个键算“确认”“取消”由 EventSystem 的输入模块决定，本包不绑任何按键。从旧版样例复制出去的界面不改也照常工作，只是选不到播放按钮。
 
 ### 语音：可选后端能力
 
@@ -1172,6 +1185,9 @@ protected virtual void OnConversationChoiceSelected(Subtitle subtitle); // 分�
 ### `VnPlaybackButton` / `VnUiHider`
 
 ```csharp
+// 挂在播放按钮上，让键盘、手柄能选中它（1.12.0+）
+public class VnPlaybackSelectable : Selectable
+
 public enum EVnPlaybackButtonKind { AutoPlay, SpeedTier, FastForward, StopOnUnread, HideUi, Backlog, SkipToChoice, SkipStory }
 
 // 挂在按钮物体上，按 kind 自动接控制器并切换开 / 关两张图。

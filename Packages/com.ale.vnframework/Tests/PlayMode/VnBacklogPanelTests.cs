@@ -2,6 +2,7 @@ using System.Collections;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -119,6 +120,47 @@ namespace Ale.VnFramework.Tests
             _rig.Audio.Calls.Clear();
             _panel.Close();
             CollectionAssert.AreEquivalent(new[] { "stop v1", "stop v2" }, _rig.Audio.Calls);
+        }
+
+        [UnityTest]
+        public IEnumerator Keyboard_MovesReplaysAndCloses()
+        {
+            var eventSystem = new GameObject("EventSystem", typeof(EventSystem)).GetComponent<EventSystem>();
+            eventSystem.transform.SetParent(_rig.Manager.transform);
+            var before = new GameObject("Before");
+            before.transform.SetParent(_rig.Manager.transform);
+            var mark = Child("Mark", _content.GetChild(0));
+            mark.gameObject.SetActive(false);
+            Assign(_content.GetChild(0).GetComponent<VnBacklogItem>(), "cursorMark", mark.gameObject);
+            yield return PlayUntilReady();
+            _rig.Continue();
+            yield return null;
+            eventSystem.SetSelectedGameObject(before);
+            _panel.Open();
+            Assert.AreSame(_panel.gameObject, eventSystem.currentSelectedGameObject);
+            bool IsMarked(int item) => _content.GetChild(item + 1).Find("Mark").gameObject.activeSelf;
+            void Press<T>(ExecuteEvents.EventFunction<T> handler, BaseEventData data = null) where T : IEventSystemHandler
+                => ExecuteEvents.Execute(eventSystem.currentSelectedGameObject, data ?? new BaseEventData(eventSystem), handler);
+            void Move(MoveDirection direction) => Press(ExecuteEvents.moveHandler, new AxisEventData(eventSystem) { moveDir = direction });
+
+            _rig.Audio.Calls.Clear();
+            Press(ExecuteEvents.submitHandler);
+            Assert.IsEmpty(_rig.Audio.Calls, "还没移到任何一句");
+            Assert.IsFalse(IsMarked(0) || IsMarked(1), "没动过键盘就不显示");
+            Move(MoveDirection.Up);
+            Assert.IsTrue(IsMarked(1), "第一下落在最新一句");
+            Move(MoveDirection.Up);
+            Move(MoveDirection.Up);
+            Assert.IsTrue(IsMarked(0) && !IsMarked(1));
+            Press(ExecuteEvents.submitHandler);
+            CollectionAssert.AreEqual(new[] { "play v1" }, _rig.Audio.Calls);
+
+            eventSystem.SetSelectedGameObject(null);   // 鼠标点了空白处
+            yield return null;
+            Assert.AreSame(_panel.gameObject, eventSystem.currentSelectedGameObject);
+            Press(ExecuteEvents.cancelHandler);
+            Assert.IsFalse(_panel.IsOpen);
+            Assert.AreSame(before, eventSystem.currentSelectedGameObject, "焦点还给打开前的物体");
         }
 
         public enum EEnd { Abort, Stop, OutroTransition, StopAndPlayAgain }
