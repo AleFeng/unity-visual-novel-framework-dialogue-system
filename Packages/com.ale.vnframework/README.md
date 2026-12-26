@@ -810,6 +810,21 @@ public class VnStoryManager : ToolkitMonoSingleton<VnStoryManager>
 - `StopVnStory(false)` 只是暂时离开，三个都不触发，回来续播接着算。
 - 事件里可以直接开下一段；事件里抛的异常会被记录，不影响收场。
 
+### 剧情回放
+
+1.12.0 起，用于剧情回顾。播完、停掉或作废后，已读记录、剧情库里的全部变量与对话历史都还原成回放前的样子。
+
+| 成员 | 说明 |
+|---|---|
+| `bool ReplayVnStory(string conversationName, Action onFinished = null)` | 回放一段会话。会话不存在、已有对话在进行时返回 `false`，什么都不改。`onFinished` 触发时已经还原，可以直接存档；自然播完与被停掉都会触发，作废的不触发。 |
+| `bool IsReplaying { get; }` | 是否正在回放。 |
+
+- 只播这一段，流到会话边界就停；入口节点的条件不判定，能不能看由宿主决定。
+- 回放期间 `GetSaveData()` 取到的仍是回放前的内容；`ConversationEntered` 与 `ConversationCompleted` 不触发。
+- 玩法字段的回调与 `OnConversationChoiceSelected` 照常触发。自动存档、解锁、任务推进这类不该在回放里做的事，先查 `IsReplaying`。
+- ⚠️ 剧本脚本改到变量以外的东西（任务状态、宿主自己的 Lua 函数）还原不了，剧本里有的话要自己拦。
+- `AbortVnStory` 照例会清空对话历史，回放中作废也一样。
+
 ### 会话围栏
 
 只播点名的那几段、不跟着跨会话链接流出去。`PlaySequence` 的 `stopAtConversationBoundary`
@@ -826,7 +841,7 @@ public class VnStoryManager : ToolkitMonoSingleton<VnStoryManager>
 - 越界的那一行会在 `OnConversationLine` 最前面被拦掉并 `StopVnStory()`，**不会播出来**。
 - ⚠️ 但它**已经被 Dialogue System 走到并标记了已读状态**。覆写 `OnConversationLine` 的子类
   若在 base 之后还有自己的记账（已读、解锁之类），应当**先查 `IsOutsideConversationFence`**
-  再记，否则会凭空记下一段玩家没看到的剧情。需要零副作用的场景请自行做状态快照。
+  再记，否则会凭空记下一段玩家没看到的剧情。剧情回顾这类不该留痕迹的场景用[剧情回放](#剧情回放)。
 - 围栏在 `StopVnStory` **淡出结束后**才撤（不是方法一进门就撤）：那半秒里对话还没真正停，
   过早撤销会让这段窗口里的行变成没围栏的普通行。
 

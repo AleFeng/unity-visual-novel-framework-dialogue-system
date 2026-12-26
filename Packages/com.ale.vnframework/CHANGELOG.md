@@ -21,6 +21,7 @@
   `EVnPlaybackButtonKind` 新增 `SkipStory`（加在末尾，已有预制体不受影响）。另外公开了 `IsResponseMenuOpen`。
 - **剧情变量随剧情存档**：在 `VnStoryManager` 的「存档」里填变量名或以 `*` 结尾的前缀，框架负责收集、写回与新游戏还原，宿主不用再自己采集。默认留空，行为不变。
 - **播放设置可以不跟着剧情存档走**：关掉「Save Playback Settings」后，读档与开新游戏不再改掉玩家的自动播放与倍速。默认开着，行为不变。
+- **剧情回放**：`VnStoryManager.ReplayVnStory()` / `IsReplaying`，用于剧情回顾。结束后已读、变量与对话历史都还原，途中存档也不会带上回放的内容。
 
 ### 修复
 

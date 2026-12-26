@@ -84,6 +84,9 @@ namespace Ale.VnFramework
             base.OnDestroy();
             if (!isSingletonInstance) return;
 
+            // Lua 环境是静态的，回放改过的变量要在这里写回去
+            if (!IsQuitting && DialogueManager.hasInstance) EndReplay();
+
             // 暂停中被销毁：放开暂停。VnTween 的暂停是静态的，不放开的话之后所有演出补间都停着。
             if (_isPaused) Resume();
 
@@ -215,8 +218,11 @@ namespace Ale.VnFramework
         {
             version = 1,
             settings = savePlaybackSettings && Playback ? Playback.GetSettings() : null,
-            readHistory = ReadHistory.Encode(),
-            choices = CollectSavedVariables(),
+            // 回放途中取的存档不能带上回放留下的内容
+            readHistory = _replay != null ? _replay.ReadHistory : ReadHistory.Encode(),
+            choices = _replay != null
+                ? _replay.SavedVariables?.ConvertAll(d => new VnStoryChoiceData { variableName = d.variableName, value = d.value })
+                : CollectSavedVariables(),
         };
 
         /// <summary>
@@ -238,6 +244,7 @@ namespace Ale.VnFramework
                 return;
             }
 
+            EndReplay();   // 先还原再覆盖：晚了的话，回放收尾会把刚读进来的盖掉
             Backlog.Clear();
             RestoreSavedVariables(data.choices);
             if (Playback)
@@ -265,6 +272,7 @@ namespace Ale.VnFramework
         /// </summary>
         public virtual void ResetAll()
         {
+            EndReplay();   // 理由同 LoadSaveData
             ReadHistory.ClearAll();
             Backlog.Clear();
             RestoreSavedVariables(null);
@@ -867,6 +875,10 @@ namespace Ale.VnFramework
         {
             _isStageClearPending = true;
 
+            // 赶在播完回调之前还原：宿主多半在回调里存档、刷新界面
+            bool isReplay = IsReplaying;
+            EndReplay();
+
             // 播放完成收尾：触发 StartVnStory 登记的回调，并按需自动收场。
             // 回调里若接着播下一段，清场在新一段的 OnConversationStart 里先做完，新一段的角色 / 背景不受影响。
             if (_isStoppingConversation)
@@ -884,7 +896,7 @@ namespace Ale.VnFramework
             _currentConversationTitle = null;
             HandleStoryConversationFinished();
             // 放在播完回调之后：在这两个地方接着开下一段都可以，回调先登记的不会被事件里开的顶掉
-            if (finishedTitle != null) RaiseConversationEvent(ConversationCompleted, finishedTitle);
+            if (finishedTitle != null && !isReplay) RaiseConversationEvent(ConversationCompleted, finishedTitle);
         }
 
         /// <summary>
@@ -973,7 +985,7 @@ namespace Ale.VnFramework
                     LastEndReason = EVnStoryEndReason.Fenced;
                 }
                 StopVnStory();
-                if (completedTitle != null) RaiseConversationEvent(ConversationCompleted, completedTitle);
+                if (completedTitle != null && !IsReplaying) RaiseConversationEvent(ConversationCompleted, completedTitle);
                 return;
             }
 
@@ -3941,16 +3953,68 @@ namespace Ale.VnFramework
 #endif
         #endregion
 
+        #region 剧情回放
+        private VnStoryReplay _replay;
+
+        /// <summary>是否正在回放（<see cref="ReplayVnStory"/>）。自动存档、解锁与任务推进应先查它。</summary>
+        public bool IsReplaying => _replay != null;
+
+        /// <summary>
+        /// 回放一段看过的剧情，用于剧情回顾。播完、停掉或作废后，已读记录、剧情库里的全部变量与对话历史都还原成回放前的样子。
+        ///
+        /// <para>只播这一段，流到会话边界就停；入口节点的条件不判定——能不能看由宿主决定。</para>
+        /// <para>回放期间 <see cref="GetSaveData"/> 取到的仍是回放前的内容；<see cref="ConversationEntered"/> 与
+        /// <see cref="ConversationCompleted"/> 不触发，<see cref="RegisterGameplaySystem(string, Action{string})"/> 的回调照常，
+        /// 要不要响应由宿主查 <see cref="IsReplaying"/> 决定。</para>
+        /// <para>⚠️ 剧本脚本改到变量以外的东西（任务状态、宿主自己的 Lua 函数）还原不了。</para>
+        /// </summary>
+        /// <param name="conversationName">会话标题。</param>
+        /// <param name="onFinished">结束后的回调，此时已经还原。自然播完与被停掉都会触发，作废的不触发。</param>
+        /// <returns>是否开始了回放。会话不存在、已有对话在进行时为 <c>false</c>，什么都不改。</returns>
+        public bool ReplayVnStory(string conversationName, Action onFinished = null)
+        {
+            // 上一场还在淡出：当场收完。它的回调里可能又开了别的，所以之后才判断
+            FinishStop();
+            if (IsReplaying || DialogueManager.IsConversationActive)
+            {
+                Debug.LogWarning($"剧情演出 >> 已有对话在进行，不能回放 '{conversationName}'。", this);
+                return false;
+            }
+            if (DialogueManager.masterDatabase == null || DialogueManager.masterDatabase.GetConversation(conversationName) == null)
+            {
+                Debug.LogWarning($"剧情演出 >> 找不到要回放的会话 '{conversationName}'。", this);
+                return false;
+            }
+
+            _replay = new VnStoryReplay(this, CollectSavedVariables());
+            Backlog.Clear();
+            SetConversationFence(new[] { conversationName });
+            if (StartVnStory(conversationName, onFinished, true, true)) return true;
+
+            ClearConversationFence();
+            EndReplay();
+            return false;
+        }
+
+        private void EndReplay()
+        {
+            var replay = _replay;
+            if (replay == null) return;
+            _replay = null;
+            replay.Restore();
+        }
+        #endregion
+
         #region 会话进出与结束原因
         /// <summary>
         /// 一段会话的第一句播出来之后触发，参数是会话标题。顺着跨会话链接流进来的也算（Dialogue System 对这种情况不发任何消息）；
-        /// 被会话围栏拦下的那段不算。
+        /// 被会话围栏拦下的那段不算，剧情回放（<see cref="ReplayVnStory"/>）也不触发。
         /// </summary>
         public event Action<string> ConversationEntered;
 
         /// <summary>
         /// 一段会话走完时触发，参数是会话标题：流进了下一段、撞上会话围栏，或整场自然播完。
-        /// 中途被停掉、作废的不触发。整场播完时，在 <see cref="StartVnStory"/> 登记的播完回调之后。
+        /// 中途被停掉、作废的与剧情回放不触发。整场播完时，在 <see cref="StartVnStory"/> 登记的播完回调之后。
         /// </summary>
         public event Action<string> ConversationCompleted;
 
@@ -3982,6 +4046,7 @@ namespace Ale.VnFramework
 
             string completedTitle = _currentConversationTitle;
             _currentConversationTitle = conversation.Title;
+            if (IsReplaying) return;
             if (completedTitle != null) RaiseConversationEvent(ConversationCompleted, completedTitle);
             // 上面的回调里可能已经停掉或换播了别的
             if (_currentConversationTitle == conversation.Title) RaiseConversationEvent(ConversationEntered, conversation.Title);
@@ -4012,7 +4077,7 @@ namespace Ale.VnFramework
         //
         // 围栏就是这道闸：非空时，演出只允许留在这些会话里；跨会话链接流到围栏外的
         // 那一行会被 OnConversationLine 拦停。⚠️ 那一行已经被 DS 走到并标记了已读状态，
-        // 只是不会被播出来——需要「零副作用」的场景（如剧情回顾）请自行做状态快照。
+        // 只是不会被播出来——需要「零副作用」的场景（如剧情回顾）用 ReplayVnStory。
 
         // 围栏内的会话名。空 = 不设限。
         private readonly HashSet<string> _conversationFence = new HashSet<string>();
