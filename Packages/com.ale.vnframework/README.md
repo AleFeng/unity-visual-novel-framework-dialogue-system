@@ -18,12 +18,12 @@ Dialogue System 负责对话数据、分支逻辑与 Lua 环境；本插件把�
 |---|---|---|---|
 | **背景** | `Background` | 图片文件名 | 切换场景背景 |
 | | `BackgroundFadeDuration` | 秒（默认 `0.3`） | 淡入淡出时长 |
-| **角色** | `Actor1Prefab` ~ `Actor3Prefab` | `文件夹/预制体名` | 出场；置空则清除 |
+| **角色** | `Actor1Prefab` ~ `Actor3Prefab` | `文件夹/预制体名\|延迟` | 出场；置空则清除。延迟（秒）可不填；玩家提前翻页时立即出场 |
 | | `Actor1Pos` ~ | `X\|Y\|Z\|速度倍率` | 位置，可只填前几项 |
 | | `Actor1Rotate` ~ | `X\|Y\|Z\|速度倍率` | 旋转 |
 | | `Actor1Scale` ~ | `X\|Y\|Z\|速度倍率` | 缩放 |
 | | `Actor1Anim` ~ | `Key1\|Key2\|Key3` | 动画状态 |
-| **特效** | `Effect1Prefab` ~ `Effect3Prefab` | `文件夹/预制体名` | 同角色，四组条目一致 |
+| **特效** | `Effect1Prefab` ~ `Effect3Prefab` | `文件夹/预制体名\|延迟` | 同角色，四组条目一致 |
 | | `Effect1Pos` / `Rotate` / `Scale` / `Anim` ~ | 同上 | |
 | **头像** | `DialogueHead` | 图片文件名 | 对话框头像（图片） |
 | | `DialogueHeadPrefab` | `预制体名称\|延迟` | 对话框头像（预制体），与 `DialogueHead` 二选一 |
@@ -391,7 +391,7 @@ Dialogue System 的参数类型只有 Bool / Double / String / 数据库实体�
 - **参数不能超过 8 个**，超了会被跳过并告警。Dialogue System 的 Lua 绑定要求实参个数与 C# 方法
   签名严格一致（不支持变参与默认值），只能按元数逐个准备方法。
 - 因此**别手改剧本里的实参个数**，会抛 `TargetParameterCountException`；增删参数请用向导重新生成。
-- 需要 `com.ale.toolkit` ≥ 1.4.0（本包本就要求 ≥ 1.7.10，正常都满足）。toolkit 若被降级到没有
+- 需要 `com.ale.toolkit` ≥ 1.4.0（本包本就要求 2.8.0 之后的版本，正常都满足）。toolkit 若被降级到没有
   条件系统的版本，本功能连同它的两个程序集一起**静默消失**，不会让工程编译失败。
 
 ---
@@ -673,7 +673,7 @@ com.ale.vnframework/
 > 除条件系统外，全部类型位于命名空间 `Ale.VnFramework`，程序集 `Ale.VnFramework`；
 > 条件系统另在命名空间 `Ale.VnFramework.Conditions`、程序集 `Ale.VnFramework.Condition`
 > （独立程序集，按 toolkit 版本自动门控，见 [条件系统](#条件系统)）。
-> 包内**没有任何 C# `event`**，也**没有任何 `[Obsolete]` 成员**。
+> 包内**没有任何 `[Obsolete]` 成员**。
 > `VnActorAnimator` 与 `VnResponseButton` 的配置项**全是 `[SerializeField] private`**，只能在 Inspector 配。
 
 ### `VnStoryManager`

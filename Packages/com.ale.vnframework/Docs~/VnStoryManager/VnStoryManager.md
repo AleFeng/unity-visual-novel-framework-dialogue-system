@@ -8,7 +8,7 @@
 - [📜目录](#目录)
 - [官方教程](#官方教程)
 - [示例场景](#示例场景)
-- [测试场景](#测试场景)
+- [正式工程的资源](#正式工程的资源)
 - [快速入门](#快速入门)
 - [资源配置](#资源配置)
   - [剧情演出管理器 预制体](#剧情演出管理器-预制体)
@@ -76,10 +76,11 @@
 ![alt text](image-14.png)
 
 - 示例场景
-  - Assets\Plugins\Pixel Crushers\VnStoryManager\VnStorySamples.unity
+  - `Assets/Samples/Ale VN Framework/<版本>/VN Framework Demo/VnStorySamples.unity`（先在 Package Manager 里导入 **VN Framework Demo** 样例）
+  - 样例需要的前置见 [根 README 的「导入演示 Sample」](../../../../README.md#导入演示-sample可选)。
   - 打开示例场景，直接 运行游戏 就能在 Game窗口中看到剧情演出的内容。
 
-<video controls="" poster="" src="Movie_011.mp4" ></videos>
+<video controls="" poster="" src="Movie_011.mp4" ></video>
 
 ![alt text](image-59.png)
 
@@ -93,23 +94,18 @@
   - 例如，通过 对话节点上的 All Fields (所有数据)添加特定的 配置条目，配置场景的 背景、角色、特效、音频等效果。
   - 详细的配置方法，也会在之后的教程中进行解说。
 
-# 测试场景
+# 正式工程的资源
 
-示例场景 仅作为功能的演示。在制作 正式的游戏资产 与 配置时，请使用已经创建好的 正式游戏资产。
-![alt text](image-62.png)
+示例场景 仅作为功能的演示。制作 正式的游戏资产 与 配置时，把样例里的预制体复制到 自己的目录 再修改，不要直接改样例：升级后重新导入样例会覆盖它。
 
-- 正式游戏资产
-  - 剧情演出管理器：Assets\Resources\Managers\VnStoryManager.prefab
-  - 角色预制体：Assets\ProductAssets\Story\Actors\
-  - 角色头像：Assets\ProductAssets\Story\ActorsHead\
-  - 背景图片：Assets\ProductAssets\Story\Backgrounds\
-  - 特效预制体：Assets\ProductAssets\Story\Effects\
-  - 剧情演出数据：Assets\ProductAssets\Story\Data\StoryDatabase_Main.asset
-  - 多语言文本表：Assets\ProductAssets\Story\TextTable\VnStory Text Table.asset
-  - UI界面预制体：Assets\ProductAssets\Story\UI\DialogueUI_Main.prefab
-- 测试场景
-  - Assets\Scenes\Test\VnStoryTest.unity
-  - 打开测试场景，直接 运行游戏 就能在 Game窗口中看到 剧情演出的内容。
+- 建议复制出来的
+  - 剧情演出管理器：`VnStoryManagerBase.prefab`
+  - 剧情演出播放器：`Assets/Prefab/VnStoryPlayer.prefab`
+  - UI界面预制体：`Assets/UI/DialogueUI_Main.prefab`。它的字体只含演示用到的字，要换成自己的字体。
+  - 剧情演出数据：参照 `Data/StoryDatabase.asset`，用 Dialogue System 新建自己的数据库。
+- 角色预制体、角色头像、背景图片、特效预制体 各放一个文件夹，文件夹路径填到 剧情演出管理器 上，见 [资源配置](#资源配置)。
+
+> 下文的截图来自较早的工程，截图里的目录名（如 `ProductAssets`）以你自己的为准。
 
 # 快速入门
 
@@ -118,9 +114,9 @@
 
 ![alt text](image.png)
 
-- 打开测试场景。
-  - 打开 Assets\Scenes\Test\VnStoryTest 场景。
-  - 在测试场景中，可以直接进入 剧情演出 来进行测试。
+- 打开示例场景。
+  - 打开 [示例场景](#示例场景) 中的 VnStorySamples。
+  - 在示例场景中，可以直接进入 剧情演出 来进行测试。
 
 ![alt text](image-1.png)
 
@@ -184,10 +180,10 @@
 ![alt text](image-12.png)
 
 - 测试 剧情演出 对话流程。
-  - 打开 Assets\Plugins\Pixel Crushers\VnStoryManager\VnStorySamples.unity 测试场景。
-  - 点击选中 场景中的 VnStoryManager 物体，在 Inspector 面板中找到 Vn Story Manager组件。
-  - Test Story Conversation栏中，填写 想要测试的 Conversation 的名称。即之前在Conversation的Title栏中填写的“第一章-第一节”。
-  - 勾选 Auto Start Test Conversation，运行游戏时 就会自动运行 Test Story Conversation 中配置的剧情演出。
+  - 打开 [示例场景](#示例场景) 中的 VnStorySamples。
+  - 点击选中 场景中的 VnStoryPlayer 物体，在 Inspector 面板中找到 Vn Story Player 组件。
+  - Conversation Name 栏中，填写 想要测试的 Conversation 的名称。即之前在Conversation的Title栏中填写的“第一章-第一节”。
+  - Auto Play Timing 选择 OnStart，运行游戏时 就会自动播放 这段剧情演出。
   - 最后，点击 上方中央的[开始]按钮 就可以运行游戏，进行剧情演出的测试。
     ![alt text](image-13.png)
   - 在 Game 面板中，就会显示 实际的 剧情演出的游戏画面。分支选项 会显示在游戏画面的中央。
@@ -211,7 +207,7 @@
 ![alt text](image-17.png)
 
 - 需要配置 文件路径 与 文件类型 的，有 背景、角色、角色头像、场景特效。只有放置到 指定文件夹中的 美术资源，才可以在 Dialogue System 的 Conversation 中在 对话节点 上进行配置。
-- 文件夹路径 的格式为 Assets/ProductAssets/Story/ActorsHead/，以Assets开头，文件夹后面使用“/”隔开，所以 最后也需要使用“/”进行结尾。
+- 文件夹路径 是 Addressables 地址的前半段，后面直接接上 对话节点里填的名称 和 扩展名，所以 最后需要使用“/”进行结尾。例如样例的 `VNFrameworkDemo/Assets/ActorsHead/`。没有给资源设置过短地址时，地址就是完整路径，如 `Assets/Story/ActorsHead/`。
 - 文件类型扩展名，通常是根据需要进行配置的。例如，头像图片 会有透明区域，所以一般会使用.png。而 背景图片 通常是没有透明区域的 一整张图片，所以使用.jpg。而 角色 与 特效，通常是带有 Unity功能的预制体，所以使用.prefab。
   - BackgroundAddressableFolder：背景，文件夹路径。
   - BackgroundAddressableExtension：背景，文件类型扩展名。
@@ -219,37 +215,41 @@
   - ActorAddressableExtension：角色，文件类型扩展名。
   - DialogueHeadAddressableFolder：角色头像，文件夹路径。
   - DialogueHeadExtension：角色头像，文件类型扩展名。
+  - DialogueHeadPrefabAddressableFolder：头像预制体，文件夹路径。
+  - DialogueHeadPrefabExtension：头像预制体，文件类型扩展名。
   - EffectAddressableFolder：场景特效，文件夹路径。
   - EffectAddressableExtension：场景特效，文件类型扩展名。
 
 ### 「字段条目的标题」
 
-- Variable结尾的条目，配置了用于 对话节点中的 背景图、角色、特效、音频等配置的 字段条目的标题。可以直接使用 默认的配置，<span style="color: rgb(255, 255, 0);">**<可不进行修改>**</span>。
+- FieldTitle结尾的条目，配置了用于 对话节点中的 背景图、角色、特效、音频等配置的 字段条目的标题。可以直接使用 默认的配置，<span style="color: rgb(255, 255, 0);">**<可不进行修改>**</span>。
 
 ![alt text](image-18.png)
 
 - 角色、特效等 能够同时出现多个，因此对应的 字段条目 数量也可以通过 对应的[+][-]按钮 来进行增删。
-  - BackgroundVariable：背景。
-  - BackgroundFadeDurationVariable：背景。淡入淡出的时间(秒)。默认为0.3秒。
-  - ActorVariable：角色。
-  - ActorPosVariable：角色位置。内容值的格式为 [世界坐标X|世界坐标Y|世界坐标Z|移动速度倍率]。
-  - ActorRotateVariable：角色旋转。内容值的格式为 [旋转角度X|旋转角度Y|旋转角度Z|旋转速度倍率]。
-  - ActorScaleVariable：角色缩放。内容值的格式为 [缩放X|缩放Y|缩放Z|缩放速度倍率]。
-  - ActorAnimVariable：角色动画。内容值的格式为 [动画Key1|动画Key2|动画Key3]。
-  - DialogueHeadVariable：角色 对话框头像。
-  - EffectVariable：特效。
-  - EffectPosVariable：特效位置。内容值的格式为 [世界坐标X|世界坐标Y|世界坐标Z|移动速度倍率]。
-  - EffectRotateVariable：特效旋转。内容值的格式为 [旋转角度X|旋转角度Y|旋转角度Z|旋转速度倍率]。
-  - EffectScaleVariable：特效缩放。内容值的格式为 [缩放X|缩放Y|缩放Z|缩放速度倍率]。
-  - EffectAnimVariable：特效动画。内容值的格式为 [动画Key1|动画Key2|动画Key3]。
+  - BackgroundFieldTitle：背景。
+  - BackgroundFadeDurationFieldTitle：背景。淡入淡出的时间(秒)。默认为0.3秒。
+  - ActorFieldTitle：角色。内容值的格式为 [预制体名称|延迟出场时间(秒)]，延迟可不填。玩家在到点之前翻页时，角色立即出场。
+  - ActorPosFieldTitle：角色位置。内容值的格式为 [世界坐标X|世界坐标Y|世界坐标Z|移动速度倍率]。
+  - ActorRotateFieldTitle：角色旋转。内容值的格式为 [旋转角度X|旋转角度Y|旋转角度Z|旋转速度倍率]。
+  - ActorScaleFieldTitle：角色缩放。内容值的格式为 [缩放X|缩放Y|缩放Z|缩放速度倍率]。
+  - ActorAnimFieldTitle：角色动画。内容值的格式为 [动画Key1|动画Key2|动画Key3]。
+  - DialogueHeadFieldTitle：角色 对话框头像（图片）。
+  - DialogueHeadPrefabFieldTitle：角色 对话框头像（预制体）。内容值的格式为 [预制体名称|延迟显示时间(秒)]。
+  - DialogueHeadAnimFieldTitle：预制体头像的动画。内容值的格式为 [动画Key1|动画Key2|动画Key3]。
+  - EffectFieldTitle：特效。内容值的格式同角色。
+  - EffectPosFieldTitle：特效位置。内容值的格式为 [世界坐标X|世界坐标Y|世界坐标Z|移动速度倍率]。
+  - EffectRotateFieldTitle：特效旋转。内容值的格式为 [旋转角度X|旋转角度Y|旋转角度Z|旋转速度倍率]。
+  - EffectScaleFieldTitle：特效缩放。内容值的格式为 [缩放X|缩放Y|缩放Z|缩放速度倍率]。
+  - EffectAnimFieldTitle：特效动画。内容值的格式为 [动画Key1|动画Key2|动画Key3]。
 
 ![alt text](image-19.png)
 
 - 音频文件 虽然无需配置 文件夹路径，但需要在 音频系统中进行提前配置。配置方法 会在之后的教程中进行解说。
-  - AudioBGMVariable：背景音乐。内容值的格式为 [音频名称Key|音量|音调|延迟播放时间]。
-  - AudioAmbientVariable：环境音。内容值的格式为 [音频名称Key|音量|音调|延迟播放时间]。
-  - AudioSFXVariable：特效音。内容值的格式为 [音频名称Key|音量|音调|延迟播放时间]。
-  - AudioVoiceVariable：语音。内容值的格式为 [音频名称Key|音量|音调|延迟播放时间]。
+  - AudioBGMFieldTitle：背景音乐。内容值的格式为 [音频名称Key|音量|音调|延迟播放时间]。
+  - AudioAmbientFieldTitle：环境音。内容值的格式为 [音频名称Key|音量|音调|延迟播放时间]。
+  - AudioSFXFieldTitle：特效音。内容值的格式为 [音频名称Key|音量|音调|延迟播放时间]。
+  - AudioVoiceFieldTitle：语音。内容值的格式为 [音频名称Key|音量|音调|延迟播放时间]。
 
 # 资源导入
 
@@ -261,14 +261,14 @@
 ## 背景图片的导入
 
 - 背景图片的导入
-  - 直接将 图片文件 鼠标拖拽到 Project 面板的 Assets/ProductAssets/Story/Backgrounds/ 文件夹中。
+  - 直接将 图片文件 鼠标拖拽到 Project 面板的 背景文件夹中。
 - 背景图片的使用
   - 请查看 [场景的背景](#场景的背景)。
 
 ## 角色头像图片的导入
 
 - 头像图片的导入
-  - 直接将 图片文件 鼠标拖拽到 Project 面板的 Assets/ProductAssets/Story/ActorsHead/ 文件夹中。
+  - 直接将 图片文件 鼠标拖拽到 Project 面板的 头像文件夹中。
 - 头像图片的使用
   - 请查看 [更换头像图片](#更换头像)。
 
@@ -296,13 +296,24 @@
 ## 音频的导入
 
 - 音频的导入
-  - 直接将 音频文件 鼠标拖拽到 Project 面板的 Assets/ProductAssets/Audio/ 文件夹下 对应类别的 音
+  - 剧情里填的 音频Key 由音频后端解析成实际资源，放在哪、怎么登记取决于所用的后端。
+  - 使用内置的 Fs GameFramework 后端时，在 Fs 的 AudioLibrary 里登记 Key 与音频文件。
+  - 接自己的音频系统 见 [包 README 的「音频接缝」](../../README.md#音频接缝)。
 - 音频的使用
   - 请查看 [场景的音频](#场景的音频)。
 
 ## 富文本图标的导入
 
-可以在 对话框的文本中 插入显示 指定的图标。
+可以在 对话框的文本中 插入显示 指定的图标。图标来自一份 TextMesh Pro 的 Sprite Asset（图集），需要先做好图集，再指定给 对话框的文本。
+
+- 制作图集。
+  - 把所有图标 排在一张图片上，导入 Unity 后 Texture Type 选 Sprite (2D and UI)，Sprite Mode 选 Multiple，用 Sprite Editor 切成一个个图标。
+  - 选中这张图片，菜单 `Assets > Create > TextMeshPro > Sprite Asset`，会在旁边生成一份 Sprite Asset。
+  - 选中 Sprite Asset，在 Sprite Character Table 里可以看到 每个图标的序号，也可以给它填一个 名称。
+- 指定给对话框。
+  - 打开 对话UI预制体（样例是 `DialogueUI_Main.prefab`），选中 字幕与选项的 TextMeshPro 文本组件，在 Extra Settings 的 Sprite Asset 栏 指定它。
+  - ⚠️ 每个文本都要指定。没有指定时 用的是 TextMeshPro 默认图集，只有 16 个图标；序号超出范围，会把 `<sprite=22>` 原样显示成文字。
+  - 样例的图集是 `Assets/Emoji/EmojiDefault.asset`，可以参照。
 
 - 富文本图标的使用。
   - 请查看 [富文本图标](#富文本符号)。
@@ -501,6 +512,20 @@
   - Value(内容值)为空时，会清除 当前的头像图片。
   - 头像图片的资源文件夹，在 [文件路径与类型](#文件路径与类型) 进行指定。
   - 头像图片资源的 导入与设置 可以参考 [头像图片的导入](#角色头像图片的导入)
+
+### 「头像预制体」
+
+想要会动的头像（Spine / Live2D / Unity动画），用 头像预制体 代替 头像图片。同一行里两者选其一。
+
+- 制作 头像预制体。
+  - 在 Canvas 下做成 UI预制体，根物体上挂 Vn Actor Animator 组件，配置方法同 [角色动画预制体](#角色动画预制体)。只是一张静态的图时可以不挂。
+  - 它会被放到 当前字幕面板的 头像图片 旁边，位置与大小由 预制体自己的 RectTransform 决定。
+- 更换 头像预制体。
+  - Title(字段标题) 设置为 DialogueHeadPrefab，Type(类型) 设置为 Text。
+  - Value(内容值) 填写“预制体名称|延迟显示时间(秒)”，延迟可不填。为空时，会清除 当前的头像预制体。
+  - 连续几行是同一个 头像预制体 时不会重新创建，动画不会从头播放。
+- 切换 头像的动画。
+  - Title(字段标题) 设置为 DialogueHeadAnim，Value(内容值) 填写“动画Key1|动画Key2”。不添加这个字段时 保持当前的动画。
 
 ## 场景的背景
 

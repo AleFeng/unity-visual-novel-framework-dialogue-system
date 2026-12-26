@@ -121,7 +121,7 @@ namespace Ale.VnFramework.Editor.ConditionSupport
                 asset.conditionFunctions = records.ToArray();
                 asset.scriptFunctions = Array.Empty<CustomLuaFunctionInfoRecord>();
                 AssetDatabase.CreateAsset(asset, DefaultPath);
-                AssetDatabase.SaveAssets();
+                AssetDatabase.SaveAssetIfDirty(asset);
                 wrote = true;
                 action = "已创建";
             }
@@ -135,7 +135,8 @@ namespace Ale.VnFramework.Editor.ConditionSupport
                 // 只动 conditionFunctions：scriptFunctions 不归本工具管，别顺手清掉使用者填的东西。
                 asset.conditionFunctions = records.ToArray();
                 EditorUtility.SetDirty(asset);
-                AssetDatabase.SaveAssets();
+                // 每次重编译都可能走到这里：只存自己这一个，不顺手把使用者没保存的资产一起写盘
+                AssetDatabase.SaveAssetIfDirty(asset);
                 wrote = true;
                 action = "已更新";
             }

@@ -102,10 +102,9 @@ Dialogue System 把「说什么、跳到哪」解决得很好，但「这句话�
 - `Unity 2022.3` 或更新版本（`package.json` 声明的最低版本；本仓库基于 `Unity 6000.3` 开发与维护）。
 - **Pixel Crushers Dialogue System**（Asset Store 付费资产，必需）——并且**必须先为它补上 Assembly
   Definitions**，见下节。
-- 通用底层 [`com.ale.toolkit`](https://github.com/AleFeng/unity-ale-toolkit) **≥ 1.7.10** 与动画系统
+- 通用底层 [`com.ale.toolkit`](https://github.com/AleFeng/unity-ale-toolkit) **2.8.0 之后的版本** 与动画系统
   [`com.ale.animsimulatorsystem`](https://github.com/AleFeng/unity-ale-anim-simulator) **≥ 2.6.0**，均需**先装**。
-  - toolkit 的下限是 1.7.10：更早的版本会把加载失败的 Addressable 条目长驻静态表，
-    使该地址此后无法重试——本插件 1.1.0 修好了自己这一层，但请求仍到不了 Addressables。
+  - toolkit 2.8.0 及更早没有 `ToolkitTweenHandle.Pause` / `SetSpeed`，本插件会编译不过。
 - TextMeshPro / Unity Localization / Addressables 通过编译宏**可选**启用（见[可选宏开关](#-可选宏开关)）。
 
 ## 📦 安装
@@ -129,7 +128,7 @@ Pixel Crushers 官方提供了 asmdef 方案（见其 `Dialogue System/Scripts/_
 
 ### 使用 UPM（推荐）
 
-> ⚠️ **本插件依赖 [`com.ale.toolkit`](https://github.com/AleFeng/unity-ale-toolkit) ≥ 1.7.10 与
+> ⚠️ **本插件依赖 [`com.ale.toolkit`](https://github.com/AleFeng/unity-ale-toolkit) 2.8.0 之后的版本与
 > [`com.ale.animsimulatorsystem`](https://github.com/AleFeng/unity-ale-anim-simulator) ≥ 2.6.0，必须先装它们、
 > 再装本插件。** Unity Package Manager 不支持在 `package.json` 的 `dependencies` 里写 git URL，
 > 无法自动拉取，故**顺序不能颠倒**：`com.ale.toolkit` → `com.ale.animsimulatorsystem` → 本插件。
@@ -147,7 +146,7 @@ https://github.com/AleFeng/unity-visual-novel-framework-dialogue-system.git?path
 这样装的是 `main` 的最新提交。**要固定版本，把 `#<tag>` 加在整条 URL 的最末尾**（必须在 `?path=` 之后）：
 
 ```
-https://github.com/AleFeng/unity-visual-novel-framework-dialogue-system.git?path=/Packages/com.ale.vnframework#1.6.3
+https://github.com/AleFeng/unity-visual-novel-framework-dialogue-system.git?path=/Packages/com.ale.vnframework#<tag>
 ```
 
 可用的 tag 见 [Releases](https://github.com/AleFeng/unity-visual-novel-framework-dialogue-system/releases)。
@@ -180,6 +179,20 @@ https://github.com/AleFeng/unity-visual-novel-framework-dialogue-system.git?path
 > 自 1.1.0 起改用这种**固定短地址**，而不是完整资产路径——后者会随包版本号变化
 > （样例落地路径是 `Assets/Samples/{包名}/{版本}/…`），每次发版都得重改一遍前缀。
 > 未启用该宏时资源改由 `Resources` 按裸名加载，而样例没有放在 `Resources` 下，所以加载不到。
+
+### 开发本仓库
+本仓库的 `Packages/manifest.json` 用本地路径引用另外三个仓库，要放在同一个父目录下，否则打开工程会报找不到包：
+
+```
+<父目录>/
+├── unity-visual-novel-framework-dialogue-system/   本仓库
+├── unity-ale-toolkit/
+├── unity-ale-anim-simulator/
+└── unity-fs-game-framework/                        私有仓库；没有权限的话删掉 manifest 里 com.fs.gameframework 那一行，
+                                                    并在本包的欢迎窗口取消勾选 Fs Game Framework
+```
+
+Dialogue System 不入库，需自行放到 `Assets/PluginsIgnore/Pixel Crushers/` 并补上 asmdef（见上文）。
 
 ### 其他方式
 也可以下载仓库，把 `Packages/com.ale.vnframework` 整个文件夹拷进你项目的 **`Packages/` 目录**
@@ -281,6 +294,9 @@ Tools > Ale Toolkit > VN Framework > Welcome
 | Addressables | 资源管理系统，支持更高效的资源加载 |
 | New Input System | 输入系统，支持更灵活的输入配置 |
 | Timeline | 时间轴系统，支持更复杂的剧情演出 |
+
+> ⚠️ 这些勾选写的是**当前平台**的编译宏（TextMesh Pro 是 `TMP_PRESENT`，New Input System 是 `USE_NEW_INPUT`）。
+> 切到 Android、WebGL 等平台后要再勾一次，否则打出来的包没有台词。
 
 ## 🧩 可选宏开关
 

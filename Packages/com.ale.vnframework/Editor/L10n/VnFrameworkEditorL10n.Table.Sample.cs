@@ -20,13 +20,13 @@ namespace Ale.VnFramework.Editor
             // ── 区块标题与说明 ────────────────────────────────────────────────
             Add("演示样例", "Demo Sample", "デモサンプル");
             Add("启用 ATK_ADDRESSABLE 后，导入的样例文件夹需要登记进 Addressables，" +
-                "并把地址改成 VNFrameworkDemo——VnStoryManager 上的四个资源前缀就是按这个短地址写的。" +
+                "并把地址改成 VNFrameworkDemo——VnStoryManager 上的五个资源前缀就是按这个短地址写的。" +
                 "下面的按钮代劳这一步。",
                 "With ATK_ADDRESSABLE enabled, the imported sample folder must be registered in Addressables " +
-                "with the address VNFrameworkDemo — the four asset prefixes on VnStoryManager are written " +
+                "with the address VNFrameworkDemo — the five asset prefixes on VnStoryManager are written " +
                 "against that short address. The button below does it for you.",
                 "ATK_ADDRESSABLE を有効にした場合、インポートしたサンプルフォルダーを Addressables に登録し、" +
-                "アドレスを VNFrameworkDemo にする必要があります（VnStoryManager の 4 つのアセット接頭辞は" +
+                "アドレスを VNFrameworkDemo にする必要があります（VnStoryManager の 5 つのアセット接頭辞は" +
                 "この短いアドレスを前提にしています）。下のボタンがこの手順を代行します。");
             Add("登记样例到 Addressables",
                 "Register Sample in Addressables",

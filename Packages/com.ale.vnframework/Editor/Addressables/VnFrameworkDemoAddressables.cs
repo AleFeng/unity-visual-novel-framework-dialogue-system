@@ -32,9 +32,9 @@ namespace Ale.VnFramework.Editor.AddressableSupport
         /// （见 <c>AddressableAssetEntry.GatherFolderEntries</c> 里的 <c>Substring(path.Length)</c>）。
         /// 于是 <c>VNFrameworkDemo</c> + <c>/Assets/Backgrounds/foo.jpg</c> 正好拼成运行时要的地址。
         ///
-        /// <para>⚠️ 与 <c>VnStoryManager</c> 上四个前缀字段的默认值
+        /// <para>⚠️ 与 <c>VnStoryManager</c> 上五个前缀字段的默认值
         /// （<c>VNFrameworkDemo/Assets/{ActorsHead,Backgrounds,Actors,Effects}/</c>）保持一致。
-        /// 那四个是 <c>[SerializeField]</c> 的实例字段、拿不到编译期常量，故此处只能重复一次。</para>
+        /// 那五个是 <c>[SerializeField]</c> 的实例字段、拿不到编译期常量，故此处只能重复一次。</para>
         /// </summary>
         private const string DemoAddress = "VNFrameworkDemo";
 

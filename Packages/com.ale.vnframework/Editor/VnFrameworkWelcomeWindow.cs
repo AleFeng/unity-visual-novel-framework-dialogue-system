@@ -417,7 +417,7 @@ namespace Ale.VnFramework.Editor
             EditorGUILayout.LabelField(Tr("演示样例"), EditorStyles.boldLabel);
             EditorGUILayout.LabelField(
                 Tr("启用 ATK_ADDRESSABLE 后，导入的样例文件夹需要登记进 Addressables，" +
-                   "并把地址改成 VNFrameworkDemo——VnStoryManager 上的四个资源前缀就是按这个短地址写的。" +
+                   "并把地址改成 VNFrameworkDemo——VnStoryManager 上的五个资源前缀就是按这个短地址写的。" +
                    "下面的按钮代劳这一步。"),
                 EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.Space(2);
