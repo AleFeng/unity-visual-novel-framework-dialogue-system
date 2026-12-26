@@ -129,6 +129,10 @@ namespace Ale.VnFramework
             // 详见 VnReadHistory.EnsureSimStatusEnabled 的说明。
             VnReadHistory.EnsureSimStatusEnabled();
 
+            // 勾了「跟随系统语言」而系统是简体 / 繁体中文时，Dialogue System 认不出来、把语言设成 null，
+            // 之后第一次弹消息提示就抛空引用。空字符串才是它说的「默认语言」。
+            if (Localization.language == null) Localization.language = string.Empty;
+
             if (DialogueManager.hasInstance && DialogueManager.instance.gameObject != gameObject)
                 Debug.LogWarning("剧情演出 >> VnStoryManager 没有挂在 Dialogue Manager 所在的物体上，已读记录不会生效：" +
                                  "Dialogue System 的行准备消息只发给那个物体。请把它们放在同一个物体上。", this);

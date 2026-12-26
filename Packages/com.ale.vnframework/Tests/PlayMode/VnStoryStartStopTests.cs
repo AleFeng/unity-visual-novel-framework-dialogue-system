@@ -33,6 +33,22 @@ namespace Ale.VnFramework.Tests
             Assert.IsFalse(_rig.UiGroup.blocksRaycasts, "对话框不应再挡点击");
         }
 
+        // 简体中文系统上勾了「跟随系统语言」就是这个状态
+        [UnityTest]
+        public IEnumerator NullLanguage_FallsBackToDefault_AndAlertsWork()
+        {
+            _rig.Dispose();
+            _rig = new VnTestRig(VnTestRig.Conversation(1, "A", VnTestRig.Line()));
+            var table = ScriptableObject.CreateInstance<PixelCrushers.TextTable>();
+            DialogueManager.displaySettings.localizationSettings.textTable = table;
+            Localization.language = null;
+            yield return null;
+
+            Assert.AreEqual(string.Empty, Localization.language);
+            Assert.DoesNotThrow(() => DialogueManager.ShowAlert("提示"));
+            Object.Destroy(table);
+        }
+
         [UnityTest]
         public IEnumerator StartFails_DialogueBoxIsWithdrawn_AndNextPlayWorks([Values("NoSuch", "Gated")] string conversation)
         {

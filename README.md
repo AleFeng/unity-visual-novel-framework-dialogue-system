@@ -154,17 +154,21 @@ https://github.com/AleFeng/unity-visual-novel-framework-dialogue-system.git?path
 ### 导入演示 Sample（可选）
 装好后在 Package Manager 里选中本包 → `Samples` → 导入 **VN Framework Demo**
 （剧情库 `StoryDatabase` + 管理器与播放器预制体 + Spine 角色与特效资源 + 对话 UI + 示例场景）。
-备齐下面几样之后，打开 `VnStorySamples.unity` 进 Play 即可体验完整演出流程：
+备齐下面几样之后，打开 `VnStorySamples.unity` 进 Play 即可体验完整演出流程。
+下表在 2022.3 与 6000.3 的全新工程里各装过一遍、把剧情播到结尾核对过：
 
 | 前置 | 用在哪 | 缺了会怎样 |
 | --- | --- | --- |
 | **URP**（Universal Render Pipeline） | 特效材质、场景里的 2D 光照 | 特效显示成洋红色 |
 | **Spine Runtime 4.2**（spine-csharp、spine-unity，需自备授权） | 两个角色 | 角色预制体丢失脚本，立绘不显示 |
-| **Input System** | 示例场景的 EventSystem | 点击没有反应 |
+| **Input System** | 示例场景的 EventSystem；Dialogue System 自带的演示 | 点击没有反应；没删 `Dialogue System/Demo` 的工程还会先报几十条编译错误 |
+| 编译宏 `USE_NEW_INPUT`（Dialogue System 的 Welcome 窗口里勾 New Input System） | `Active Input Handling` 选了 `Input System Package (New)` 的工程 | 进 Play 后每帧报 `InvalidOperationException` |
 | **TMP Essentials**（`Window > TextMeshPro > Import TMP Essential Resources`） | 对话框文字的着色器 | 文字不显示 |
 | 编译宏 **`ATK_ADDRESSABLE`** 与下面的一步登记 | 按地址加载背景、头像、角色与特效 | 只有对话框，画面是空的 |
 | 编译宏 `TMP_PRESENT`（Dialogue System 的 Welcome 窗口里勾 TextMesh Pro Support） | 对话框文字 | 台词不显示 |
 | 编译宏 `ASS_SPINE`（动画系统的 Spine 后端） | 角色动画 | 角色不会动、不会淡入淡出 |
+
+> Dialogue System 自带的 `Demo` 文件夹与本插件无关，不需要它就直接删掉，编译也会快一些。
 
 演示的 BGM 与语音没有随包附带音频，不接音频后端也能正常播放，只是没有声音。
 

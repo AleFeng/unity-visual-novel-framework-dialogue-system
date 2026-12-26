@@ -9,6 +9,16 @@
 > `PixelCrushers.DialogueSystem.VnStoryFramework` → `Ale.VnFramework`。脚本 `.meta` 的 GUID 全部保留，
 > 既有场景与预制体的组件引用不受影响。**升级前请先读下方「⚠ 前置条件」。**
 
+## [Unreleased]
+
+### 修复
+
+- **简体 / 繁体中文系统上弹消息提示报错**：Dialogue System 勾了“跟随系统语言”时认不出中文系统，把语言设成空值，没装 Unity Localization 的工程第一次弹消息提示就抛 `ArgumentNullException`。
+  现在取不到语言时按默认语言处理。样例正是这样配的，中文系统上照说明装好就会碰到。
+- **样例在 Unity 2022.3 上只播第一句就停**：字体与表情图集是 Unity 6 存的，两个字段在旧版 TextMesh Pro 里是另一个名字，读不到。现在两个名字都写，2022.3 与 6000.3 都能从头播到尾。
+- **样例缺图**：示例场景的两个圆点用的是 `com.unity.2d.sprite` 里的图片，没装这个包就丢失，改用样例自带的。
+- **安装说明补全**：前置清单写明 Dialogue System 自带演示要 Input System 才编译得过，以及只启用新输入系统时要开 `USE_NEW_INPUT`。
+
 ## [1.10.0] - 2026-12-26
 
 新增**对话历史**与**跳到下一个选项**，环境音可以跨句持续播放，剧本参数中间可以留空，安装下载量减半。

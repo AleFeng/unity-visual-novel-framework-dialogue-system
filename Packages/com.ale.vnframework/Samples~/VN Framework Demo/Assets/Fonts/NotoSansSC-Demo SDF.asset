@@ -36,6 +36,7 @@ MonoBehaviour:
     m_StrikethroughThickness: 2.2
     m_TabWidth: 10
   m_Material: {fileID: 2118544345248532608}
+  material: {fileID: 2118544345248532608}
   m_SourceFontFileGUID: 
   m_CreationSettings:
     sourceFontFileName: 
