@@ -103,7 +103,8 @@ namespace Ale.VnFramework
         {
             if (!IsHidden) return;
 
-            for (int i = 0; i < _hidden.Count; i++)
+            // 倒序还原：同一画布登记了两次时，后一条记下的是已经关掉的状态，要让先记的那条最后生效
+            for (int i = _hidden.Count - 1; i >= 0; i--)
             {
                 var kv = _hidden[i];
                 if (kv.Key) kv.Key.enabled = kv.Value;

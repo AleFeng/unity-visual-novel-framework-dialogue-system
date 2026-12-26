@@ -36,7 +36,7 @@ namespace Ale.VnFramework
         /// <summary>速度档位：1 / 2 / 3。</summary>
         public int speedTier = 1;
         /// <summary>快进倍率（补间 / 延时 / 动画 / 粒子 / 语音，不含打字机）。</summary>
-        public float fastForwardRate = 5.0f;
+        public float fastForwardRate = 10.0f;
         /// <summary>
         /// 快进时的打字机倍率。1.6.1 新增，更早的存档里没有这个字段——
         /// 载入方把非正数当作「缺失」处理，保留组件上配好的值。

@@ -74,6 +74,11 @@ namespace Ale.VnFramework
 
         #region 状态
 
+        // 这三项运行时直接改的是上面的配置字段，先记下 Inspector 上的原值，开新游戏时写回
+        private float _autoPlayDelayDefault;
+        private float _fastForwardRateDefault;
+        private float _fastForwardTypewriterRateDefault;
+
         private bool _autoPlay;
         private EVnPlaybackSpeedTier _speedTier;
         private EVnFastForwardState _fastForwardState;
@@ -162,6 +167,10 @@ namespace Ale.VnFramework
 
         private void Awake()
         {
+            _autoPlayDelayDefault = autoPlayDelay;
+            _fastForwardRateDefault = fastForwardRate;
+            _fastForwardTypewriterRateDefault = fastForwardTypewriterRate;
+
             _autoPlay = autoPlayDefaultOn;
             _speedTier = defaultSpeedTier;
             _stopOnUnread = stopOnUnreadDefaultOn;
@@ -186,13 +195,15 @@ namespace Ale.VnFramework
             // Start 之前 DialogueManager 未必就绪，故订阅动作放在 Start；这里只补 OnDisable 之后的重订阅。
             if (_subscribed || !DialogueManager.hasInstance) return;
             Subscribe();
+            // 禁用时停掉了自动推进，当前这一行要接着盯
+            RefreshAdvanceWatcher();
         }
 
         private void OnDisable()
         {
             Unsubscribe();
             StopAdvanceRoutine();
-            // 组件被禁用时按住的快进必须收回：否则 IPointerUp 永远收不到，倍率会一直卡在 5。
+            // 组件被禁用时按住的快进必须收回：否则 IPointerUp 永远收不到，倍率会一直卡着。
             ForceStopFastForward();
         }
 
@@ -323,6 +334,9 @@ namespace Ale.VnFramework
         /// <summary>恢复到 Inspector 上配置的默认值（开新游戏）。同样不触发变更事件。</summary>
         public void ResetToDefaults()
         {
+            autoPlayDelay = _autoPlayDelayDefault;
+            fastForwardRate = _fastForwardRateDefault;
+            fastForwardTypewriterRate = _fastForwardTypewriterRateDefault;
             _autoPlay = autoPlayDefaultOn;
             _speedTier = defaultSpeedTier;
             _stopOnUnread = stopOnUnreadDefaultOn;
@@ -548,21 +562,19 @@ namespace Ale.VnFramework
             float remain = _fastForwardState == EVnFastForwardState.Active
                 ? autoPlayDelay / Mathf.Max(0.01f, VnPlaybackRate.Playback)
                 : autoPlayDelay;
-            while (remain > 0f)
+            while (true)
             {
-                if (!CanAdvanceNow(manager))
+                // 门关着（多半是资源还在加载）时冻结计时而不是清零：开门之后接着走完剩下的停留时长即可。
+                // 停留时长为 0 时同样要等门开，直接放弃的话这一行再也没人推进
+                if (CanAdvanceNow(manager))
                 {
-                    // 门关着时冻结计时而不是清零：资源加载完之后接着走完剩下的停留时长即可。
-                    yield return null;
-                    continue;
+                    if (remain <= 0f) break;
+                    remain -= Time.deltaTime;
                 }
-                remain -= Time.deltaTime;
                 yield return null;
             }
 
-            // ④ 末次复核后推进
-            if (!CanAdvanceNow(manager)) { _advanceRoutine = null; yield break; }
-
+            // ④ 推进
             _advanceRoutine = null;
             var ui = DialogueManager.standardDialogueUI as AbstractDialogueUI;
             if (ui != null) ui.OnContinueConversation();

@@ -480,6 +480,7 @@ namespace Ale.VnFramework
             // 普通行——会被播出来、也会被宿主记进已读与解锁。围栏留到最后一刻，
             // 这段窗口里的行才会继续被 OnConversationLine 挡在门外。
             ClearConversationFence();
+            ShowHiddenUi();
 
             // 播完回调放在清场与撤围栏之后：宿主可能在里面直接开下一段，不能再被上面几步误伤
             if (isConversationEnded) HandleStoryConversationFinished();
@@ -538,6 +539,12 @@ namespace Ale.VnFramework
             _isStageClearPending = true;
             ClearStageIfPending();
 
+            ShowHiddenUi();
+        }
+
+        // 隐藏 UI 期间收场：宿主的画布与全屏点击捕获器都要还原，否则下一层界面看不见、第一下点击被吃掉
+        private void ShowHiddenUi()
+        {
             var hider = GetComponent<VnUiHider>();
             if (hider && hider.IsHidden) hider.Show();
         }
