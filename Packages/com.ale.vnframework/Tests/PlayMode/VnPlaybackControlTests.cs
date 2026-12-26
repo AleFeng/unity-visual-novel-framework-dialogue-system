@@ -138,5 +138,22 @@ namespace Ale.VnFramework.Tests
             Assert.IsFalse(closed.enabled, "本来就关着的不应被打开");
             hider.Show();
         }
+
+        [UnityTest]
+        public IEnumerator HiddenUi_CanvasAlsoListedInInspector_StaysHiddenUntilShown()
+        {
+            var canvas = new GameObject("Hud").AddComponent<Canvas>();
+            canvas.transform.SetParent(_rig.Manager.transform);
+            var hider = _rig.Manager.gameObject.AddComponent<VnUiHider>();
+            typeof(VnUiHider).GetField("extraCanvases", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .SetValue(hider, new[] { canvas });
+            hider.RegisterCanvas(canvas);
+            yield return null;
+            hider.Hide();
+            hider.UnregisterCanvas(canvas);
+            Assert.IsFalse(canvas.enabled, "Inspector 里也配了它，仍然隐藏着");
+            hider.Show();
+            Assert.IsTrue(canvas.enabled);
+        }
     }
 }

@@ -1,3 +1,4 @@
+using PixelCrushers;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
@@ -25,6 +26,29 @@ namespace Ale.VnFramework
             }
             if (!eventSystem.alreadySelecting) eventSystem.SetSelectedGameObject(target);
             return true;
+        }
+
+        /// <summary>
+        /// 键盘、手柄现在能不能操作 <paramref name="target"/>。对话界面里的东西与鼠标一致：界面收起、暂停或黑幕转场时按不到；
+        /// 放在宿主自己界面里的不限制。
+        /// </summary>
+        public static bool CanOperate(Transform target)
+        {
+            var manager = VnStoryManager.Instance;
+            var canvas = manager ? manager.UiCanvas : null;
+            if (!canvas || !target.IsChildOf(canvas.transform)) return true;
+            return manager.IsStoryUiReady && !manager.IsPaused;
+        }
+
+        /// <summary>
+        /// 焦点是不是被 Dialogue System 自己抢走的：它只在键盘、手柄模式下抢，抢给继续按钮（换句时继续按钮关掉，焦点就空了）。
+        /// 其余的（选项、输入框、宿主的界面、鼠标点击）都是该让出去的。
+        /// </summary>
+        public static bool IsTakenByDialogueSystem(GameObject selected)
+        {
+            if (!InputDeviceManager.autoFocus) return false;
+            var manager = VnStoryManager.Instance;
+            return !selected || (manager && manager.IsContinueButton(selected));
         }
 
         /// <summary>把焦点交给 <paramref name="target"/>，返回原来占着焦点的物体。</summary>

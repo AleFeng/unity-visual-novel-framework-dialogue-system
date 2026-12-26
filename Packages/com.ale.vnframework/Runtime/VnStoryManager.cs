@@ -283,19 +283,27 @@ namespace Ale.VnFramework
                 // 与 LoadSaveData 同理：ResetToDefaults 自己按契约不发事件，由这里补一次视图刷新。
                 Playback.NotifyStateChanged();
             }
-            SetPlaybackRate(1f, 1f);
+            // 有播放控制组件时倍率归它管：不随存档走的倍速档位要留着
+            else SetPlaybackRate(1f, 1f);
         }
+
+        // 存档里有、但所在的剧情库还没加载进来的变量（按章节加载剧情库时）。库加载之后补写，在那之前存档照样带着
+        private readonly List<VnStoryChoiceData> _unloadedVariables = new List<VnStoryChoiceData>();
 
         // 取要存的变量。没有配置时返回 null，存档里不写这一项
         private List<VnStoryChoiceData> CollectSavedVariables()
         {
             List<VnStoryChoiceData> result = null;
+            RestoreUnloadedVariables();
+            foreach (var data in _unloadedVariables)
+                (result ?? (result = new List<VnStoryChoiceData>())).Add(
+                    new VnStoryChoiceData { variableName = data.variableName, value = data.value });
             foreach (var variable in EnumerateSavedVariables())
             {
                 var current = DialogueLua.GetVariable(variable.Name);
-                float value = variable.Type == FieldType.Boolean ? (current.asBool ? 1f : 0f) : current.asFloat;
-                int rounded = Mathf.RoundToInt(value);
-                if (!Mathf.Approximately(value, rounded))
+                double value = variable.Type == FieldType.Boolean ? (current.asBool ? 1 : 0) : ReadNumber(current);
+                int rounded = (int)Math.Max(int.MinValue, Math.Min(int.MaxValue, Math.Round(value)));
+                if (Math.Abs(value - rounded) > 1e-6)
                     Debug.LogWarning($"剧情演出 >> 变量 '{variable.Name}' 的值 {value} 不是整数，存档里只能记 {rounded}。", this);
                 (result ?? (result = new List<VnStoryChoiceData>())).Add(
                     new VnStoryChoiceData { variableName = variable.Name, value = rounded });
@@ -306,15 +314,37 @@ namespace Ale.VnFramework
         // 把要存的变量写回去；存档里没有的还原成剧情库里的初始值，不能留着上一局的
         private void RestoreSavedVariables(List<VnStoryChoiceData> saved)
         {
+            _unloadedVariables.Clear();
+            if (saved != null) _unloadedVariables.AddRange(saved.FindAll(d => d != null && IsSavedVariable(d.variableName)));
             foreach (var variable in EnumerateSavedVariables())
             {
-                var data = saved?.Find(d => d != null && d.variableName == variable.Name);
-                if (variable.Type == FieldType.Boolean)
-                    DialogueLua.SetVariable(variable.Name, data != null ? data.value != 0 : variable.InitialBoolValue);
-                else
-                    DialogueLua.SetVariable(variable.Name, data != null ? data.value : variable.InitialFloatValue);
+                if (RestoreVariable(variable)) continue;
+                if (variable.Type == FieldType.Boolean) DialogueLua.SetVariable(variable.Name, variable.InitialBoolValue);
+                else DialogueLua.SetVariable(variable.Name, variable.InitialFloatValue);
             }
         }
+
+        // 剧情库后来才加载进来的，补写它的变量
+        private void RestoreUnloadedVariables()
+        {
+            if (_unloadedVariables.Count == 0) return;
+            foreach (var variable in EnumerateSavedVariables()) RestoreVariable(variable);
+        }
+
+        private bool RestoreVariable(Variable variable)
+        {
+            int index = _unloadedVariables.FindIndex(d => d.variableName == variable.Name);
+            if (index < 0) return false;
+            int value = _unloadedVariables[index].value;
+            _unloadedVariables.RemoveAt(index);
+            if (variable.Type == FieldType.Boolean) DialogueLua.SetVariable(variable.Name, value != 0);
+            else DialogueLua.SetVariable(variable.Name, value);
+            return true;
+        }
+
+        // Lua 的数字是双精度，用 asFloat 取会把大整数改掉
+        internal static double ReadNumber(Lua.Result result)
+            => double.TryParse(result.asString, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : 0;
 
         // 剧情库里在名单上、类型也支持的变量
         private IEnumerable<Variable> EnumerateSavedVariables()
@@ -334,7 +364,7 @@ namespace Ale.VnFramework
 
         private bool IsSavedVariable(string variableName)
         {
-            if (string.IsNullOrEmpty(variableName)) return false;
+            if (string.IsNullOrEmpty(variableName) || savedVariables == null) return false;
             foreach (var rule in savedVariables)
             {
                 if (string.IsNullOrEmpty(rule)) continue;
@@ -582,7 +612,16 @@ namespace Ale.VnFramework
             if (!_isVnStoryStarted)
             {
                 ClearStageIfPending();
-                if (!DialogueManager.IsConversationActive) ResumeHostMusic();
+                if (!DialogueManager.IsConversationActive)
+                {
+                    ResumeHostMusic();
+                    // 暂时离开之后，对话在后台自己播完了：没有淡出可走，这里就是停妥
+                    if (_isStoryRunning)
+                    {
+                        ClearConversationFence();
+                        RaiseStoryEnded();
+                    }
+                }
                 onComplete?.Invoke();
                 return;
             }
@@ -604,12 +643,12 @@ namespace Ale.VnFramework
         // 开始收场时触发。历史面板靠它关掉自己：它让剧情暂停着，不关的话淡出走不动，关闭按钮又随对话界面一起失效
         internal event Action StoryClosing;
 
-        /// <summary>
-        /// 演出界面是否已经完整地摆在玩家面前：淡入走完、没在收场、没有黑幕转场。
-        /// </summary>
         /// <summary>收场已经开始、淡出还没走完。</summary>
         internal bool IsClosing => _isStopping;
 
+        /// <summary>
+        /// 演出界面是否已经完整地摆在玩家面前：淡入走完、没在收场、没有黑幕转场。
+        /// </summary>
         internal bool IsStoryUiReady => _isVnStoryStarted && _isUiFadeInCompleted && _screenMaskRoutine == null;
 
         /// <summary>
@@ -651,11 +690,14 @@ namespace Ale.VnFramework
             }
             ShowHiddenUi();
 
+            // 登记的播完回调先取出来：宿主可能在 StoryEnded 里直接开下一段，会把它顶掉，重播同一段时还会被当场兑现
+            var finish = isConversationEnded ? TakePendingFinish() : null;
+
             // 赶在回调之前：宿主可能在回调里直接开下一段，那时再报就分不清报的是哪一场了
             if (!DialogueManager.IsConversationActive) RaiseStoryEnded();
 
             // 播完回调放在清场与撤围栏之后：宿主可能在里面直接开下一段，不能再被上面几步误伤
-            if (isConversationEnded) HandleStoryConversationFinished();
+            if (AbortSerial == abortSerial) finish?.Invoke();
 
             // 收场到此为止才算走完。演出黑幕等的就是这一刻——早一步揭幕，
             // 玩家会看见对话框还剩半截透明度浮在下一层界面上。
@@ -682,13 +724,14 @@ namespace Ale.VnFramework
         /// </summary>
         public void AbortVnStory()
         {
-            // 先作废播完回调：下面停对话会派发 OnConversationEnd，HandleStoryConversationFinished 不能再兑现它
+            // 先作废播完回调：下面停对话会派发 OnConversationEnd，不能再兑现它
             _pendingFinishConversation = null;
             _onStoryFinished = null;
             _autoStopOnFinished = true;
             _isStopping = false;
             _onStopped = null;
             AbortSerial++;
+            _isStoppedByFence = false;   // 撞围栏的淡出途中作废：下面收场时不能再当作“后面还有下一段”
 
             // 黑幕转场：停协程（开播 / 收场的回调都不再兑现），揭掉黑幕
             StopScreenMaskRoutine();
@@ -744,6 +787,7 @@ namespace Ale.VnFramework
 
             // 停止 正在进行的对话
             // StopStoryConversation();
+            RestoreUnloadedVariables();
             // 同步 所有外部变量值到Dialogue System。
             SetAllVariablesToDialogueSystem();
 
@@ -791,7 +835,7 @@ namespace Ale.VnFramework
         /// 停止 当前对话。期间收到的「对话结束」不当场兑现播完回调：<c>DialogueManager.StopConversation</c>
         /// 在广播结束消息之后还会把当前会话控制器置空，宿主若在回调里开了下一段，那段会当场变成没人管的孤儿。
         /// </summary>
-        /// <returns>是否有对话因此结束。为 <c>true</c> 时由调用方补调 <see cref="HandleStoryConversationFinished"/>。</returns>
+        /// <returns>是否有对话因此结束。为 <c>true</c> 时由调用方兑现 <see cref="TakePendingFinish"/>。</returns>
         private bool StopStoryConversation()
         {
             _isStoppingConversation = true;
@@ -839,6 +883,7 @@ namespace Ale.VnFramework
         {
             _hasConversationStarted = true;
             _isStoryRunning = true;
+            if (_replay == null) IsReplaying = false;   // 回放结束后接着开的普通剧情
             _isStoppedByFence = false;
 
             // 上一段结束时留在场上的演出资源，赶在新一段的首行之前清掉：首行在本消息之后才处理，
@@ -876,7 +921,6 @@ namespace Ale.VnFramework
             _isStageClearPending = true;
 
             // 赶在播完回调之前还原：宿主多半在回调里存档、刷新界面
-            bool isReplay = IsReplaying;
             EndReplay();
 
             // 播放完成收尾：触发 StartVnStory 登记的回调，并按需自动收场。
@@ -888,13 +932,18 @@ namespace Ale.VnFramework
                 return;
             }
 
-            // 后面还有台词或选项就结束了，是被别处直接停掉的（没有经过本类）
-            var state = DialogueManager.currentConversationState;
-            bool isFinished = state == null || !state.hasAnyResponses;
+            // 回放是给这一段设的围栏。自然播完就撤，回调里接着开的下一段不能被它拦下
+            if (IsReplaying) ClearConversationFence();
+
+            // 与 Dialogue System 判断“播完了”同一个条件。后面还有台词或选项就结束的，是被别处直接停掉的（没有经过本类）；
+            // 状态为空是在选项上按了取消
+            var state = DialogueManager.instance.conversationController?.currentState;
+            bool isFinished = state != null && !state.HasValidNPCResponse() && !state.HasValidPCResponses();
             LastEndReason = isFinished ? EVnStoryEndReason.Finished : EVnStoryEndReason.Stopped;
             string finishedTitle = isFinished ? _currentConversationTitle : null;
             _currentConversationTitle = null;
-            HandleStoryConversationFinished();
+            bool isReplay = IsReplaying;
+            TakePendingFinish()?.Invoke();
             // 放在播完回调之后：在这两个地方接着开下一段都可以，回调先登记的不会被事件里开的顶掉
             if (finishedTitle != null && !isReplay) RaiseConversationEvent(ConversationCompleted, finishedTitle);
         }
@@ -922,18 +971,18 @@ namespace Ale.VnFramework
         }
 
         /// <summary>
-        /// 对话播放完成后的收尾：触发 <see cref="StartVnStory"/> 登记的 onFinished，
-        /// 并按登记时的选择决定是否自动 <see cref="StopVnStory"/>。
+        /// 取出对话播放完成后的收尾，由调用方兑现：触发 <see cref="StartVnStory"/> 登记的 onFinished，
+        /// 并按登记时的选择决定是否自动 <see cref="StopVnStory"/>。没有登记、或结束的不是登记的那段时返回 <c>null</c>。
         ///
         /// <para>只认「结束的这段正是本次等待的那段」：<c>OnConversationEnd</c> 对**任何**对话都会触发，
         /// 包括剧本链去的其它对话与别处启动的联动对话。判据取
         /// <c>DialogueManager.lastConversationEnded</c>——它由 <c>ConversationController.Close()</c>
         /// 在广播 <c>OnConversationEnd</c> 的<b>前一行</b>写入，此刻取到的必然是刚结束的那段。</para>
         /// </summary>
-        private void HandleStoryConversationFinished()
+        private Action TakePendingFinish()
         {
-            if (string.IsNullOrEmpty(_pendingFinishConversation)) return;
-            if (DialogueManager.lastConversationEnded != _pendingFinishConversation) return;
+            if (string.IsNullOrEmpty(_pendingFinishConversation)) return null;
+            if (DialogueManager.lastConversationEnded != _pendingFinishConversation) return null;
 
             // ⚠️ 先取出、再清空、最后才调用，两个理由：
             // ① 回调里若再次 StartVnStory，新登记的那份不会被本次的清空抹掉；
@@ -945,7 +994,11 @@ namespace Ale.VnFramework
             _pendingFinishConversation = null;
             _onStoryFinished = null;
             _autoStopOnFinished = true;
+            return () => FinishStoryConversation(onFinished, autoStop);
+        }
 
+        private void FinishStoryConversation(Action onFinished, bool autoStop)
+        {
             try
             {
                 onFinished?.Invoke();
@@ -985,7 +1038,14 @@ namespace Ale.VnFramework
                     LastEndReason = EVnStoryEndReason.Fenced;
                 }
                 StopVnStory();
+                // 收场会停掉对话的，这一句的文字不该在淡出途中露出来：不显示它，也不让它自己往下走，上一句留在原处陪着淡完
+                if (_isStopping && _stopEndsConversation)
+                {
+                    subtitle.formattedText.noSubtitle = true;
+                    subtitle.sequence = "Delay(99999)";
+                }
                 if (completedTitle != null && !IsReplaying) RaiseConversationEvent(ConversationCompleted, completedTitle);
+                HideIfConversationClosed(subtitle);
                 return;
             }
 
@@ -1018,6 +1078,14 @@ namespace Ale.VnFramework
             if (isReadVariable != null) OnConversationChoiceSelected(subtitle);
 
             TrackConversation(subtitle);
+            HideIfConversationClosed(subtitle);
+        }
+
+        // 会话事件是在 Dialogue System 显示这一句的途中发出的。宿主在里面换播了别的，这一句就不能再显示，否则会盖掉新剧情的第一句
+        private static void HideIfConversationClosed(Subtitle subtitle)
+        {
+            var record = subtitle.activeConversationRecord;
+            if (record != null && !record.isConversationActive) subtitle.sequence = "None()";
         }
 
         /// <summary>
@@ -1845,6 +1913,7 @@ namespace Ale.VnFramework
         #region 继续按钮
         // 继续按钮组件列表
         private readonly List<Button> _dialogueContinueButtons = new List<Button>();
+        internal bool IsContinueButton(GameObject target) => _dialogueContinueButtons.Exists(b => b && b.gameObject == target);
         // 继续按钮 激活状态
         private bool _continueButtonisActive = true;
         
@@ -2128,7 +2197,8 @@ namespace Ale.VnFramework
 
             // 只写了动画：等于把场上那个头像预制体再写一遍，换表情不必逐句重写预制体。
             // 本行改用图片头像时不算；场上没有头像时名称为 null，照常跳过。
-            if (headPrefabParam == null && headAnimParam != null && string.IsNullOrEmpty(dialogueHead))
+            // 动画是空值的也不算：剧本模板里常年留着这个空字段，不能因此把头像的表情清掉
+            if (headPrefabParam == null && !string.IsNullOrEmpty(headAnimParam) && string.IsNullOrEmpty(dialogueHead))
                 headPrefabParam = _dialogueHeadPrefabName;
 
             // 节点上没有这个字段：本行不由预制体头像接管，整段跳过，头像交给 DialogueHead 那一路。
@@ -2606,6 +2676,15 @@ namespace Ale.VnFramework
                 _tweenClearAllBackground = default;
             }
             
+            // 淡入淡出时长：与 Lua 函数 BackgroundFadeDuration() 一样，写了之后一直生效
+            var fadeDuration = Field.LookupValue(subtitle.dialogueEntry.fields, backgroundFadeDurationFieldTitle);
+            if (!string.IsNullOrEmpty(fadeDuration))
+            {
+                var seconds = backgroundFadeDuration;
+                ParseFloat(fadeDuration, ref seconds);
+                BackgroundFadeDuration(Mathf.Max(0f, seconds));
+            }
+
             // 尝试从 对话行字段 获取 背景图像名称
             var background = Field.LookupValue(subtitle.dialogueEntry.fields, backgroundFieldTitle);
             if (string.IsNullOrEmpty(background) == false)
@@ -3954,10 +4033,14 @@ namespace Ale.VnFramework
         #endregion
 
         #region 剧情回放
+        // 回放前的快照。还原之后为 null，此时回放可能还在淡出
         private VnStoryReplay _replay;
 
-        /// <summary>是否正在回放（<see cref="ReplayVnStory"/>）。自动存档、解锁与任务推进应先查它。</summary>
-        public bool IsReplaying => _replay != null;
+        /// <summary>
+        /// 当前这场是不是回放（<see cref="ReplayVnStory"/>）。自动存档、解锁与任务推进应先查它。
+        /// 从开播起一直为真，直到 <see cref="StoryEnded"/> 发完，或接着开了下一段普通剧情。
+        /// </summary>
+        public bool IsReplaying { get; private set; }
 
         /// <summary>
         /// 回放一段看过的剧情，用于剧情回顾。播完、停掉或作废后，已读记录、剧情库里的全部变量与对话历史都还原成回放前的样子。
@@ -3987,13 +4070,21 @@ namespace Ale.VnFramework
             }
 
             _replay = new VnStoryReplay(this, CollectSavedVariables());
+            IsReplaying = true;
             Backlog.Clear();
             SetConversationFence(new[] { conversationName });
-            if (StartVnStory(conversationName, onFinished, true, true)) return true;
-
-            ClearConversationFence();
-            EndReplay();
-            return false;
+            bool isStarted = false;
+            try { return isStarted = StartVnStory(conversationName, onFinished, true, true); }
+            finally
+            {
+                // 宿主的变量取值器抛异常时也要收回，否则之后的存档都是这份旧快照
+                if (!isStarted)
+                {
+                    ClearConversationFence();
+                    EndReplay();
+                    IsReplaying = false;
+                }
+            }
         }
 
         private void EndReplay()
@@ -4028,7 +4119,7 @@ namespace Ale.VnFramework
         /// <summary>
         /// 最近一次结束的原因。在 <see cref="StartVnStory"/> 的播完回调里就能查到，用来区分自然播完与被停掉。
         /// </summary>
-        public EVnStoryEndReason LastEndReason { get; private set; }
+        public EVnStoryEndReason LastEndReason { get; internal set; }
 
         // 正在播的是哪段会话。null = 没有，或刚被停掉。
         private string _currentConversationTitle;
@@ -4059,6 +4150,7 @@ namespace Ale.VnFramework
             _isStoppedByFence = false;
             if (Playback) Playback.HandleStoryEnded();
             RaiseConversationEvent(StoryEnded, LastEndReason);
+            if (!_isStoryRunning) IsReplaying = false;   // 事件里又开了一场的，由那一场自己定
         }
 
         // 宿主回调抛异常不能穿出去：调用点在 Dialogue System 的广播与收场流程里，后半截会因此不执行

@@ -30,7 +30,7 @@ namespace Ale.VnFramework
             {
                 if (variable == null || string.IsNullOrEmpty(variable.Name)) continue;
                 var value = DialogueLua.GetVariable(variable.Name);
-                if (value.isNumber) _variables[variable.Name] = value.asFloat;
+                if (value.isNumber) _variables[variable.Name] = VnStoryManager.ReadNumber(value);
                 else if (value.isBool) _variables[variable.Name] = value.asBool;
                 else if (value.isString) _variables[variable.Name] = value.asString;
             }

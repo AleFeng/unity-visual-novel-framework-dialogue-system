@@ -16,6 +16,7 @@ namespace Ale.VnFramework.Tests
     {
         private const string PrefabPath = "Assets/__VnStoryCheckerTests.prefab";
         private const string AudioPath = "Assets/__VnStoryCheckerTests.asset";
+        private const string ResourcesParent = "Assets/__VnStoryCheckerTests";
 
         private DialogueDatabase _database;
         private Conversation _conversation;
@@ -55,6 +56,7 @@ namespace Ale.VnFramework.Tests
             Object.DestroyImmediate(_database);
             AssetDatabase.DeleteAsset(PrefabPath);
             AssetDatabase.DeleteAsset(AudioPath);
+            AssetDatabase.DeleteAsset(ResourcesParent);
         }
 
         private List<VnStoryIssue> Check(params string[] ignored)
@@ -88,13 +90,15 @@ namespace Ale.VnFramework.Tests
             Write("Actor1Pos", "1||2|1.5");
             Write("Actor2Prefab", "");                    // 写空值是清掉，不是写错
             Write("DialogueTypewriterSpeed", "30");
-            _conversation.dialogueEntries[1].conditionsString = "Variable[\"好感_度\"] > 1";
+            Write("DialogueHead", "nil");                 // 图片写 nil 是不换
+            _conversation.dialogueEntries[1].conditionsString = "Variable[\"好感_度\"] > 1 and Variable[\"ActorIndex\"] == \"Player\"";
             _conversation.dialogueEntries[1].fields.Add(new Field("ja", "x", FieldType.Localization));
             CollectionAssert.IsEmpty(Check());
         }
 
         [TestCase("Actor1Postion", "Actor1Pos")]
         [TestCase("actor1prefab", "Actor1Prefab")]
+        [TestCase("Actor1Rotation", "Actor1Rotate")]
         [TestCase("Backgroud", "Background")]
         [TestCase("Actor4Prefab", "Actor")]
         public void MisspelledField_IsReportedWithASuggestion(string title, string suggestion)
@@ -109,6 +113,7 @@ namespace Ale.VnFramework.Tests
         [TestCase("ElapsedMinutes")]
         [TestCase("AudioBGMMain")]
         [TestCase("AudioAmbientLoop")]
+        [TestCase("BackgroundMusic")]
         public void CustomField_IsNotReported(string title)
         {
             Write(title, "1");
@@ -149,12 +154,34 @@ namespace Ale.VnFramework.Tests
         }
 
         [Test]
+        public void VariableWrittenWithItsRawName_IsReportedWithTheRightForm()
+        {
+            _conversation.dialogueEntries[1].conditionsString = "Variable[\"好感 度\"] > 1";   // 取到的是 nil
+            AssertOnly("Conditions", "好感_度");
+        }
+
+        [Test]
+        public void WithoutAddressables_NamesAreResourcesPaths()
+        {
+            VnStoryChecker.CollectAddresses = null;
+            AssetDatabase.CreateFolder("Assets", "__VnStoryCheckerTests");
+            AssetDatabase.CreateFolder(ResourcesParent, "Resources");
+            var go = new GameObject("vn_test_hero");
+            PrefabUtility.SaveAsPrefabAsset(go, ResourcesParent + "/Resources/vn_test_hero.prefab");
+            Object.DestroyImmediate(go);
+            Write("Actor1Prefab", "vn_test_hero.prefab|1");   // 运行时会去掉扩展名
+            CollectionAssert.IsEmpty(Check());
+            Write("Background", "vn_test_hero");
+            AssertOnly("Background", "vn_test_hero");   // 有这个名字，但不是图片
+        }
+
+        [Test]
         public void UnknownAnimationState_IsReported()
         {
             Type type = TypeCache.GetTypesDerivedFrom<AnimatorBase>().FirstOrDefault(t => !t.IsAbstract && t.Assembly == typeof(AnimatorBase).Assembly
                 && StateArray(t) != null);
             Assume.That(type, Is.Not.Null, "没有启用任何动画后端");
-            var go = new GameObject("hero", type);
+            var go = new GameObject("hero", type, typeof(VnActorAnimator));
             var animator = new SerializedObject(go.GetComponent(type));
             var states = animator.FindProperty(StateArray(type));
             states.arraySize = 1;
@@ -169,6 +196,19 @@ namespace Ale.VnFramework.Tests
             CollectionAssert.IsEmpty(Check(), "只写动画的句子按本会话用过的预制体查");
             Write("Actor1Anim", "idle|smlie");
             AssertOnly("Actor1Anim", "smlie");
+
+            // 能从别的会话流进来：场上可能是上一段留下的，只写动画的不下结论
+            Write("Actor1Prefab", "");
+            Write("Actor1Prefab", "hero", 2);
+            Assert.AreEqual(1, Check().Count);
+            var other = Template.FromDefault().CreateConversation(2, "B");
+            other.dialogueEntries.Add(Template.FromDefault().CreateDialogueEntry(0, 2, "START"));
+            other.dialogueEntries[0].outgoingLinks.Add(new Link(2, 0, 1, 1));
+            _database.conversations.Add(other);
+            CollectionAssert.IsEmpty(Check());
+            _database.conversations.Remove(other);
+            Write("Actor1Prefab", "", 2);
+            Write("Actor1Prefab", "hero");
 
             // 播放器在、状态表是空的：写什么都不会生效，也要报
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);

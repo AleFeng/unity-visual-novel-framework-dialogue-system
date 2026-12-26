@@ -276,6 +276,19 @@ namespace Ale.VnFramework.Tests
         }
 
         [UnityTest]
+        public IEnumerator SkipStory_EndsWithTheConversation_EvenWithoutClosing([Values] bool isStartedByFramework)
+        {
+            BuildSequence(new List<string>());
+            if (isStartedByFramework) _rig.Manager.StartVnStory("A", null, false);
+            else DialogueManager.StartConversation("A");
+            yield return null;
+            _playback.SkipStory();
+            for (int i = 0; i < 10; i++) yield return null;
+            Assert.IsFalse(VnTestRig.IsActive);
+            Assert.IsFalse(_playback.IsSkippingStory, "否则之后不相干的剧情会自己开始跳");
+        }
+
+        [UnityTest]
         public IEnumerator SkipStory_GoesOn_WhenHostStartsTheNextInTheCallback()
         {
             var completed = new List<string>();

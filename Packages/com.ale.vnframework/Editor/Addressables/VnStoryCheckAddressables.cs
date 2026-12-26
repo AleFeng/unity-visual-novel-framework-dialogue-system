@@ -10,7 +10,11 @@ namespace Ale.VnFramework.Editor.AddressableSupport
     [InitializeOnLoad]
     internal static class VnStoryCheckAddressables
     {
-        static VnStoryCheckAddressables() => VnStoryChecker.CollectAddresses = Collect;
+        static VnStoryCheckAddressables()
+        {
+            // 宿主先换成了自己的就不覆盖
+            if (VnStoryChecker.CollectAddresses == null) VnStoryChecker.CollectAddresses = Collect;
+        }
 
         private static Dictionary<string, string> Collect()
         {

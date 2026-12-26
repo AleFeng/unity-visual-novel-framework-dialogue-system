@@ -43,7 +43,7 @@ namespace Ale.VnFramework.Tests
             _rig.Set("savedVariables", new[] { "选项_*", "", "好感度" });
             DialogueLua.SetVariable("选项_结局", 5);
             DialogueLua.SetVariable("选项_已见面", true);
-            DialogueLua.SetVariable("好感度", 30);
+            DialogueLua.SetVariable("好感度", 123456789);   // 超出单精度能精确表示的范围
             var data = JsonUtility.FromJson<VnStorySaveData>(JsonUtility.ToJson(_rig.Manager.GetSaveData()));
 
             DialogueLua.SetVariable("选项_结局", 9);
@@ -52,7 +52,7 @@ namespace Ale.VnFramework.Tests
             _rig.Manager.LoadSaveData(data);
             Assert.AreEqual(5, Number("选项_结局"));
             Assert.IsTrue(DialogueLua.GetVariable("选项_已见面").asBool);
-            Assert.AreEqual(30, Number("好感度"));
+            Assert.AreEqual("123456789", DialogueLua.GetVariable("好感度").asString);
         }
 
         [Test]
@@ -81,10 +81,27 @@ namespace Ale.VnFramework.Tests
         }
 
         [Test]
+        public void VariablesOfUnloadedDatabase_AreKeptUntilItIsLoaded()
+        {
+            _rig.Set("savedVariables", new[] { "选项_*" });
+            _rig.Manager.LoadSaveData(new VnStorySaveData
+            {
+                choices = new System.Collections.Generic.List<VnStoryChoiceData> { new VnStoryChoiceData { variableName = "选项_第二章", value = 7 } }
+            });
+            Assert.AreEqual(7, _rig.Manager.GetSaveData().choices.Single(c => c.variableName == "选项_第二章").value, "还没加载也不能丢");
+
+            AddVariable("选项_第二章", FieldType.Number, "0");   // 加载第二章的剧情库，变量被写成初始值
+            _rig.Player.Play("A");
+            Assert.AreEqual(7, Number("选项_第二章"));
+            DialogueLua.SetVariable("选项_第二章", 8);
+            Assert.AreEqual(8, _rig.Manager.GetSaveData().choices.Single(c => c.variableName == "选项_第二章").value);
+        }
+
+        [Test]
         public void UnsupportedValues_AreReported()
         {
             _rig.Set("savedVariables", new[] { "名字", "好感度" });
-            DialogueLua.SetVariable("好感度", 1.4f);
+            DialogueLua.SetVariable("好感度", 1.4);
             LogAssert.Expect(LogType.Warning, new Regex("'好感度' 的值 1.4 不是整数"));
             LogAssert.Expect(LogType.Warning, new Regex("'名字' 是 Text 类型"));
             Assert.AreEqual(1, _rig.Manager.GetSaveData().choices.Single().value);
@@ -106,6 +123,7 @@ namespace Ale.VnFramework.Tests
             playback.AutoPlay = true;
             _rig.Manager.ResetAll();
             Assert.AreEqual(!isSaved, playback.AutoPlay);
+            Assert.AreEqual(isSaved ? 1f : 2f, VnPlaybackRate.Typewriter, "实际字速要与按钮上显示的一致");
             Assert.AreEqual(isSaved ? EVnPlaybackSpeedTier.X1 : EVnPlaybackSpeedTier.X2, playback.SpeedTier);
         }
     }

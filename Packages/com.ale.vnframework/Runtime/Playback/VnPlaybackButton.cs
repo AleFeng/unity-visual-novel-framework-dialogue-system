@@ -187,6 +187,7 @@ namespace Ale.VnFramework
         /// <summary>键盘、手柄的“确认”。快进收不到松开，改成按一下开、再按一下停。</summary>
         public void OnSubmit(BaseEventData eventData)
         {
+            if (!VnUiFocus.CanOperate(transform)) return;
             if (kind != EVnPlaybackButtonKind.FastForward)
             {
                 Activate();

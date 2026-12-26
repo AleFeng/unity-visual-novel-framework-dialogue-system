@@ -548,7 +548,11 @@ namespace Ale.VnFramework
         {
             _isResponseMenuOpen = false;
             // 跳过整段剧情时，上一段播完、这一段开播：接着跳。收场淡出途中的行不算
-            if (_isSkippingStory && !_isSkipping && !IsStoryClosing) SkipToNextChoice();
+            if (_isSkippingStory && !IsStoryClosing)
+            {
+                StopEndStorySkip();
+                if (!_isSkipping) SkipToNextChoice();
+            }
             RefreshAdvanceWatcher();
         }
 
@@ -563,8 +567,15 @@ namespace Ale.VnFramework
             }
 
             // 播完回调里直接开了下一段的，新的一段此刻已经在播，接着跳；否则收回倍率，等下一段开播
-            if (DialogueManager.isConversationActive) RefreshAdvanceWatcher();
-            else SuspendStorySkip();
+            if (DialogueManager.isConversationActive)
+            {
+                RefreshAdvanceWatcher();
+                return;
+            }
+            SuspendStorySkip();
+            // 不一定有收场：宿主直接用 Dialogue System 开的、登记了不自动收场的都没有。等不到下一段就算结束，
+            // 否则之后不相干的剧情会自己开始跳
+            HandleStoryEnded();
         }
 
         private static bool IsStoryClosing => VnStoryManager.Instance && VnStoryManager.Instance.IsClosing;
@@ -585,18 +596,29 @@ namespace Ale.VnFramework
             else ForceStopFastForward();
         }
 
-        /// <summary>收场走完。连播的下一段会在一帧后开播，等不到就是真的结束了。</summary>
+        // 正在等连播的下一段
+        private Coroutine _endStorySkipRoutine;
+
+        /// <summary>一段播完或收场走完。连播的下一段会在一帧后开播，等不到就是真的结束了。</summary>
         internal void HandleStoryEnded()
         {
             if (!_isSkippingStory) return;
-            if (isActiveAndEnabled) StartCoroutine(CorEndStorySkip());
+            StopEndStorySkip();
+            if (isActiveAndEnabled) _endStorySkipRoutine = StartCoroutine(CorEndStorySkip());
             else EndFastForward();
+        }
+
+        private void StopEndStorySkip()
+        {
+            if (_endStorySkipRoutine != null) StopCoroutine(_endStorySkipRoutine);
+            _endStorySkipRoutine = null;
         }
 
         private IEnumerator CorEndStorySkip()
         {
             yield return null;
             yield return null;
+            _endStorySkipRoutine = null;
             if (!_isSkipping) EndFastForward();
         }
 

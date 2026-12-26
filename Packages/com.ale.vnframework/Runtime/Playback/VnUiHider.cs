@@ -22,6 +22,8 @@ namespace Ale.VnFramework
     /// 第一个 <c>isActiveAndEnabled</c> 的祖先 Canvas，组件被禁用时子级会从 GraphicRegistry 摘除），
     /// 而 GameObject 全程保持激活，协程、打字机、Sequencer 一切照旧。</para>
     /// </summary>
+    // 早于 EventSystem（-1000），理由同 VnPlaybackSelectable
+    [DefaultExecutionOrder(-1100)]
     [DisallowMultipleComponent]
     public class VnUiHider : MonoBehaviour
     {
@@ -56,6 +58,8 @@ namespace Ale.VnFramework
         public bool UnregisterCanvas(Canvas canvas)
         {
             if (!_hostCanvases.Remove(canvas)) return false;
+            foreach (var other in EnumerateCanvases())
+                if (other == canvas) return true;   // Extra Canvases 里也配了它，仍然归这里管
 
             int index = _hidden.FindIndex(kv => kv.Key == canvas);
             if (index >= 0)
@@ -137,6 +141,14 @@ namespace Ale.VnFramework
 
             IsHidden = false;
             SetPlaybackPaused(false);
+        }
+
+        private void Update() => KeepCatcherFocused();
+        private void LateUpdate() => KeepCatcherFocused();
+
+        private void KeepCatcherFocused()
+        {
+            if (IsHidden && _catcher) VnUiFocus.TryKeep(_catcher.gameObject);
         }
 
         private void OnDisable()
@@ -256,7 +268,5 @@ namespace Ale.VnFramework
         {
             if (_owner) _owner.Show();
         }
-
-        private void LateUpdate() => VnUiFocus.TryKeep(gameObject);
     }
 }

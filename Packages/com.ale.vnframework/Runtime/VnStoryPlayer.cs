@@ -331,6 +331,8 @@ namespace Ale.VnFramework
             // 没播起来（管理器缺席、会话名写错、入口条件不成立…）：整队中止。
             // 不清队列的话它永远等不到完成回调，IsPlayingSequence 会一直是 true。
             bool autoStop = _sequenceAutoStopOnFinished;
+            // 前面的段播完了、整队没播完：原因不能还是上一段的“播完”
+            if (_sequenceIndex > 0 && VnStoryManager.Instance) VnStoryManager.Instance.LastEndReason = EVnStoryEndReason.Stopped;
             ClearSequence();
             // 中间那几段是按「不收场」播的，上一段的画面还留在场上，要在这里收掉。
             // 有对话在进行的话那是别处启动的，场上的画面是它的，不能动
@@ -399,10 +401,16 @@ namespace Ale.VnFramework
         private void AbortSequence(bool stopStory)
         {
             bool isBetweenSegments = _sequenceNextRoutine != null;
+            bool isAborted = IsSequenceAborted;
             ClearSequence();
             if (!isBetweenSegments) return;
 
-            if (stopStory && !VnStoryManager.IsQuitting && VnStoryManager.Instance) VnStoryManager.Instance.StopVnStory();
+            if (!VnStoryManager.IsQuitting && VnStoryManager.Instance)
+            {
+                // 前面的段播完了、整队没播完：原因不能还是上一段的“播完”
+                if (!isAborted) VnStoryManager.Instance.LastEndReason = EVnStoryEndReason.Stopped;
+                if (stopStory) VnStoryManager.Instance.StopVnStory();
+            }
             InvokeSequenceFinished();
         }
 

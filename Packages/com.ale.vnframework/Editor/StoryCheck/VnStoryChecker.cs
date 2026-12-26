@@ -50,6 +50,12 @@ namespace Ale.VnFramework.Editor.StoryCheck
             "Video File", "Sequence", "Response Menu Sequence", "Animation", "Articy Id", "Voice Over File", "Entrytag",
         };
 
+        // Dialogue System 运行时自己写进 Lua 的变量，剧情库里不会有
+        private static readonly HashSet<string> BuiltInVariables = new HashSet<string>
+        {
+            "Actor", "ActorIndex", "Conversant", "ConversantIndex", "Speaker", "Alert",
+        };
+
         private static readonly Regex VariablePattern = new Regex("Variable\\[\\s*[\"']([^\"']+)[\"']\\s*\\]", RegexOptions.Compiled);
 
         /// <summary>检查整个剧情库。</summary>
@@ -68,8 +74,9 @@ namespace Ale.VnFramework.Editor.StoryCheck
         private sealed class FFieldRule
         {
             public EFieldFormat Format;
-            public string Folder = string.Empty;     // Asset：地址前缀
-            public string Extension = string.Empty;  // Asset：地址后缀
+            public string Folder = string.Empty;     // Asset：地址前缀。只在用 Addressables 时有意义
+            public string Extension = string.Empty;  // Asset：地址后缀。同上
+            public bool IsPrefab;                    // Asset：预制体，否则是图片
             public bool HasDelay;                    // Asset：允许「名称|延迟」
             public string PrefabTitle;               // States：配套的预制体字段
         }
@@ -88,6 +95,7 @@ namespace Ale.VnFramework.Editor.StoryCheck
 
             private Conversation _conversation;
             private DialogueEntry _entry;
+            private bool _isLinkedFromOutside;   // 有别的会话的链接流进当前会话
 
             public Run(DialogueDatabase database, VnStoryManager manager, ICollection<string> ignored)
             {
@@ -101,12 +109,12 @@ namespace Ale.VnFramework.Editor.StoryCheck
                 Add("dialogueTypewriterSpeedFieldTitle", new FFieldRule { Format = EFieldFormat.Number });
                 Add("conversationResponseButtonVariableIsReadFieldTitle", new FFieldRule { Format = EFieldFormat.Other });
                 Add("dialogueHeadFieldTitle", new FFieldRule { Format = EFieldFormat.Asset, Folder = Text("dialogueHeadAddressableFolder"), Extension = Text("dialogueHeadExtension") });
-                Add("dialogueHeadPrefabFieldTitle", new FFieldRule { Format = EFieldFormat.Asset, HasDelay = true, Folder = Text("dialogueHeadPrefabAddressableFolder"), Extension = Text("dialogueHeadPrefabExtension") });
+                Add("dialogueHeadPrefabFieldTitle", new FFieldRule { Format = EFieldFormat.Asset, IsPrefab = true, HasDelay = true, Folder = Text("dialogueHeadPrefabAddressableFolder"), Extension = Text("dialogueHeadPrefabExtension") });
                 Add("dialogueHeadAnimFieldTitle", new FFieldRule { Format = EFieldFormat.States, PrefabTitle = Text("dialogueHeadPrefabFieldTitle") });
                 foreach (var kind in new[] { "actor", "effect" })
                 {
                     foreach (var title in Texts(kind + "FieldTitle"))
-                        Add(title, EFieldFormat.Asset, r => { r.HasDelay = true; r.Folder = Text(kind + "AddressableFolder"); r.Extension = Text(kind + "AddressableExtension"); });
+                        Add(title, EFieldFormat.Asset, r => { r.IsPrefab = r.HasDelay = true; r.Folder = Text(kind + "AddressableFolder"); r.Extension = Text(kind + "AddressableExtension"); });
                     foreach (var part in new[] { "Pos", "Rotate", "Scale" })
                         foreach (var title in Texts(kind + part + "FieldTitle")) Add(title, EFieldFormat.Numbers);
                     var prefabs = Texts(kind + "FieldTitle");
@@ -125,13 +133,19 @@ namespace Ale.VnFramework.Editor.StoryCheck
             {
                 var variables = new HashSet<string>(_database.variables.Select(v => DialogueLua.StringToTableIndex(v.Name)));
                 var linked = new HashSet<(int, int)>();
+                var linkedFromOutside = new HashSet<int>();
                 foreach (var conversation in _database.conversations)
                     foreach (var entry in conversation.dialogueEntries)
-                        foreach (var link in entry.outgoingLinks) linked.Add((link.destinationConversationID, link.destinationDialogueID));
+                        foreach (var link in entry.outgoingLinks)
+                        {
+                            linked.Add((link.destinationConversationID, link.destinationDialogueID));
+                            if (link.destinationConversationID != conversation.id) linkedFromOutside.Add(link.destinationConversationID);
+                        }
 
                 foreach (var conversation in _database.conversations)
                 {
                     _conversation = conversation;
+                    _isLinkedFromOutside = linkedFromOutside.Contains(conversation.id);
                     foreach (var entry in conversation.dialogueEntries)
                     {
                         _entry = entry;
@@ -185,18 +199,24 @@ namespace Ale.VnFramework.Editor.StoryCheck
             {
                 if (!_suggestions.TryGetValue(title, out var suggestion))
                 {
+                    // 允许差几个字随标题长短定，免得 BG 这类短标题把别的字段都当成写错
                     suggestion = _rules.Keys
-                        .Select(known => (known, distance: title.StartsWith(known, StringComparison.OrdinalIgnoreCase) ? 0 : Distance(title, known, 2)))
-                        .Where(c => c.distance <= 2).OrderBy(c => c.distance).ThenByDescending(c => c.known.Length).Select(c => c.known).FirstOrDefault();
+                        .Select(known => (known, max: Mathf.Min(3, known.Length / 4), distance: IsSameWordLonger(title, known) ? 1 : Distance(title, known, 3)))
+                        .Where(c => c.distance <= c.max).OrderBy(c => c.distance).ThenByDescending(c => c.known.Length).Select(c => c.known).FirstOrDefault();
                     _suggestions[title] = suggestion;
                 }
                 if (suggestion != null) Report(title, Fmt("管理器上没有这个字段标题，不会生效。是不是要写「{0}」？", suggestion));
             }
 
+            // 已知标题后面接着写下去的同一个词：Actor1Pos → Actor1Position。大写开头的是新词（BackgroundMusic），不算
+            private static bool IsSameWordLonger(string title, string known)
+                => title.Length > known.Length && title.StartsWith(known, StringComparison.OrdinalIgnoreCase) && char.IsLower(title[known.Length]);
+
             private void CheckAsset(string title, FFieldRule rule, string assetName)
             {
                 if (assetName.Length == 0) Report(title, Tr("没有写资源名称"));
-                else if (AssetPathOf(rule, assetName) == null) Report(title, Fmt("找不到资源「{0}」", rule.Folder + assetName + rule.Extension));
+                else if (!rule.IsPrefab && assetName == "nil") return;   // 图片写 nil 是“不换”
+                else if (AssetPathOf(rule, assetName) == null) Report(title, Fmt("找不到资源「{0}」", AddressOf(rule, assetName)));
             }
 
             private void CheckNumbers(string title, string[] parts, int first, int max)
@@ -214,8 +234,10 @@ namespace Ale.VnFramework.Editor.StoryCheck
             {
                 if (string.IsNullOrEmpty(rule.PrefabTitle) || !_rules.TryGetValue(rule.PrefabTitle, out var prefabRule)) return;
 
-                // 这句写了预制体就查它；只写动画的，换的是场上那个，按本会话在这个槽位用过的都算
+                // 这句写了预制体就查它；只写动画的，换的是场上那个，按本会话在这个槽位用过的都算。
+                // 能从别的会话流进来的，场上可能是上一段留下的，不下结论
                 var own = Field.LookupValue(_entry.fields, rule.PrefabTitle);
+                if (string.IsNullOrEmpty(own) && _isLinkedFromOutside) return;
                 var candidates = !string.IsNullOrEmpty(own)
                     ? new[] { own }
                     : _conversation.dialogueEntries.Select(e => Field.LookupValue(e.fields, rule.PrefabTitle)).Where(v => !string.IsNullOrEmpty(v));
@@ -236,8 +258,15 @@ namespace Ale.VnFramework.Editor.StoryCheck
             {
                 if (string.IsNullOrEmpty(lua)) return;
                 foreach (Match match in VariablePattern.Matches(lua))
-                    if (!variables.Contains(DialogueLua.StringToTableIndex(match.Groups[1].Value)))
-                        Report(source, Fmt("用了剧情库里没有声明的变量「{0}」", match.Groups[1].Value));
+                {
+                    // Lua 里的变量名是转换过的（空格与符号变成下划线），脚本里要照转换后的写
+                    var written = match.Groups[1].Value;
+                    if (variables.Contains(written) || BuiltInVariables.Contains(written)) continue;
+                    var index = DialogueLua.StringToTableIndex(written);
+                    Report(source, variables.Contains(index)
+                        ? Fmt("变量「{0}」在脚本里要写成「{1}」，否则取不到", written, index)
+                        : Fmt("用了剧情库里没有声明的变量「{0}」", written));
+                }
             }
             #endregion
 
@@ -268,16 +297,23 @@ namespace Ale.VnFramework.Editor.StoryCheck
                 _rules[title] = rule;
             }
 
+            // 没用 Addressables 时，剧本里写的就是 Resources 路径，不加前后缀
+            private string AddressOf(FFieldRule rule, string assetName) => _addresses != null ? rule.Folder + assetName + rule.Extension : assetName;
+
             // 找不到时返回 null
             private string AssetPathOf(FFieldRule rule, string assetName)
             {
-                string address = rule.Folder + assetName + rule.Extension;
+                string address = AddressOf(rule, assetName);
                 if (_addresses != null) return _addresses.TryGetValue(address, out var path) ? path : null;
-                var asset = Resources.Load(address);
+
+                // 与运行时的 DirectAssetLoader 一致：去掉最后一段的扩展名，按类型取
+                int dot = address.LastIndexOf('.');
+                if (dot > address.LastIndexOf('/')) address = address.Substring(0, dot);
+                var asset = rule.IsPrefab ? (UnityEngine.Object)Resources.Load<GameObject>(address) : Resources.Load<Sprite>(address);
                 return asset ? AssetDatabase.GetAssetPath(asset) : null;
             }
 
-            // 预制体上动画播放器配的状态名。读不到时返回 null
+            // 预制体上动画播放器配的状态名。读不到时返回 null；根物体没挂 VnActorAnimator 的，动画字段本来就不生效，返回空表
             private HashSet<string> StatesOf(FFieldRule rule, string assetName)
             {
                 var path = AssetPathOf(rule, assetName);
@@ -285,7 +321,8 @@ namespace Ale.VnFramework.Editor.StoryCheck
                 if (_statesByAddress.TryGetValue(path, out var states)) return states;
 
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-                var actor = prefab ? prefab.GetComponentInChildren<VnActorAnimator>(true) : null;
+                var actor = prefab ? prefab.GetComponent<VnActorAnimator>() : null;
+                if (prefab && !actor) return _statesByAddress[path] = new HashSet<string>();
                 var animator = actor ? new SerializedObject(actor).FindProperty("actorAnimator").objectReferenceValue as AnimatorBase : null;
                 if (!animator && prefab) animator = prefab.GetComponentInChildren<AnimatorBase>(true);
                 if (animator)

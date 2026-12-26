@@ -10,15 +10,16 @@ namespace Ale.VnFramework
     /// <para>与普通 <see cref="Selectable"/> 的两点不同：</para>
     /// <list type="bullet">
     ///   <item>鼠标点击不会选中它，只用鼠标时看起来和没挂一样。</item>
-    ///   <item>选中之后焦点一直留着，直到玩家自己移开。Dialogue System 每 0.2 秒、以及每句台词显示时都会把焦点抢回继续按钮，
+    ///   <item>选中之后焦点一直留着，直到玩家自己移开、弹出选项或界面收起。Dialogue System 每 0.2 秒、以及每句台词显示时都会把焦点抢回继续按钮，
     ///         不留住的话还没按下确认，焦点就跑了。</item>
     /// </list>
     /// </summary>
+    // 早于 EventSystem（-1000）：Dialogue System 在帧末把焦点抢走，要赶在按键派发之前拿回来，否则“确认”落在继续按钮上
+    [DefaultExecutionOrder(-1100)]
     [DisallowMultipleComponent]
     public class VnPlaybackSelectable : Selectable
     {
         private bool _isHolding;
-        private bool _wasMenuOpen;
 
 #if UNITY_EDITOR
         protected override void Reset()
@@ -48,26 +49,27 @@ namespace Ale.VnFramework
             _isHolding = false;
         }
 
-        private void LateUpdate()
+        private void Update() => HoldFocus();
+        private void LateUpdate() => HoldFocus();   // 本帧 Update 里又被抢走的，赶在渲染之前拿回来，免得闪一下
+
+        private void HoldFocus()
         {
             var eventSystem = EventSystem.current;
-            var manager = VnStoryManager.Instance;
-            if (!eventSystem || !manager) return;
+            if (!eventSystem || eventSystem.alreadySelecting) return;
 
-            bool isMenuOpen = manager.Playback && manager.Playback.IsResponseMenuOpen;
-            bool isMenuJustOpened = isMenuOpen && !_wasMenuOpen;
-            _wasMenuOpen = isMenuOpen;
-
+            bool canOperate = VnUiFocus.CanOperate(transform);
             var selected = eventSystem.currentSelectedGameObject;
-            if (selected == gameObject && !isMenuJustOpened)
+            if (selected == gameObject)
             {
-                _isHolding = true;
+                _isHolding = canOperate;
+                // 界面收起或剧情暂停了还占着焦点的话，“确认”会在看不见的地方触发
+                if (!canOperate) eventSystem.SetSelectedGameObject(null);
                 return;
             }
             if (!_isHolding) return;
 
-            // 选项刚弹出来（该去选了）、鼠标点了别处、历史面板或宿主的菜单打开了：让出去
-            if (isMenuJustOpened || !selected || manager.IsPaused || !VnUiFocus.TryKeep(gameObject)) _isHolding = false;
+            _isHolding = canOperate && VnUiFocus.IsTakenByDialogueSystem(selected);
+            if (_isHolding) eventSystem.SetSelectedGameObject(gameObject);
         }
     }
 }

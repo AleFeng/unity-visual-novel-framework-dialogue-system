@@ -70,6 +70,9 @@ namespace Ale.VnFramework.Editor
             Add("预制体上没有动画状态「{0}」，有的是：{1}",
                 "The prefab has no animation state \"{0}\". Available: {1}",
                 "プレハブにアニメーション状態「{0}」がありません。使用可能：{1}");
+            Add("变量「{0}」在脚本里要写成「{1}」，否则取不到",
+                "In scripts, variable \"{0}\" must be written as \"{1}\"",
+                "スクリプト内では変数「{0}」を「{1}」と書く必要があります");
             Add("用了剧情库里没有声明的变量「{0}」",
                 "Uses variable \"{0}\", which the database does not declare",
                 "データベースで宣言されていない変数「{0}」を使用しています");

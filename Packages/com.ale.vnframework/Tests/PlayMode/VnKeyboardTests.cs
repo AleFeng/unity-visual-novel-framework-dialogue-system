@@ -1,6 +1,9 @@
 using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
+using PixelCrushers;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
@@ -15,6 +18,20 @@ namespace Ale.VnFramework.Tests
         private EventSystem _events;
         private Canvas _canvas;
         private GameObject _continueButton;
+        private InputDeviceManager _devices;
+
+        private sealed class LateGrabber : MonoBehaviour
+        {
+            public GameObject Target;
+            private void LateUpdate() => EventSystem.current.SetSelectedGameObject(Target);
+        }
+
+        /// <summary>记下 EventSystem 派发按键那一刻的焦点。</summary>
+        private sealed class ProbeInputModule : BaseInputModule
+        {
+            public readonly List<GameObject> Seen = new List<GameObject>();
+            public override void Process() => Seen.Add(eventSystem.currentSelectedGameObject);
+        }
 
         [SetUp]
         public void SetUp()
@@ -26,7 +43,13 @@ namespace Ale.VnFramework.Tests
             _canvas = new GameObject("Canvas").AddComponent<Canvas>();
             _canvas.transform.SetParent(_rig.Manager.transform);
             _rig.Set("uiCanvas", _canvas);
-            _continueButton = Child("Continue");   // 对话界面自己的按钮，Dialogue System 会反复选中它
+            // 对话界面自己的按钮：Dialogue System 在键盘、手柄模式下会反复选中它，确认就翻到下一句
+            _continueButton = Child("Continue");
+            var continueButton = _continueButton.AddComponent<UnityEngine.UI.Button>();
+            continueButton.onClick.AddListener(_rig.Continue);
+            _rig.Get<List<UnityEngine.UI.Button>>("_dialogueContinueButtons").Add(continueButton);
+            _devices = _events.gameObject.AddComponent<InputDeviceManager>();
+            _devices.alwaysAutoFocus = true;
         }
 
         [TearDown]
@@ -34,6 +57,12 @@ namespace Ale.VnFramework.Tests
         {
             Object.DestroyImmediate(_events.gameObject);
             _rig.Dispose();
+        }
+
+        private IEnumerator PlayUntilReady()
+        {
+            _rig.Player.Play("A");
+            yield return new WaitForSeconds(0.6f);
         }
 
         private GameObject Child(string name)
@@ -60,8 +89,7 @@ namespace Ale.VnFramework.Tests
         [UnityTest]
         public IEnumerator Submit_WorksLikeClick_AndFastForwardToggles()
         {
-            _rig.Player.Play("A");
-            yield return null;
+            yield return PlayUntilReady();
             _events.SetSelectedGameObject(Button(EVnPlaybackButtonKind.AutoPlay));
             Submit();
             Assert.IsTrue(_playback.AutoPlay);
@@ -78,25 +106,42 @@ namespace Ale.VnFramework.Tests
         }
 
         [UnityTest]
-        public IEnumerator Focus_StaysAgainstDialogueUi_ButYieldsToOthers()
+        public IEnumerator Submit_NeverFallsOnTheContinueButton_WhileDialogueSystemKeepsGrabbing()
         {
-            _rig.Player.Play("A");
-            yield return null;
+            yield return PlayUntilReady();
             var button = Button(EVnPlaybackButtonKind.AutoPlay);
             _events.SetSelectedGameObject(button);
             yield return null;
-            _events.SetSelectedGameObject(_continueButton);
+            var grabber = _canvas.gameObject.AddComponent<LateGrabber>();   // Dialogue System 每句都在帧末抢一次
+            grabber.Target = _continueButton;
+            var probe = _events.gameObject.AddComponent<ProbeInputModule>();
             yield return null;
-            Assert.AreSame(button, Selected, "被对话界面抢走时拿回来");
+            yield return null;
+            probe.Seen.Clear();
+            for (int i = 0; i < 5; i++) yield return null;
+            Assert.GreaterOrEqual(probe.Seen.Count, 4);
+            CollectionAssert.AreEqual(new[] { button }, probe.Seen.Distinct(), "派发按键的那一刻，焦点应在播放按钮上");
+        }
 
+        [UnityTest]
+        public IEnumerator Focus_YieldsToEverythingElse()
+        {
+            yield return PlayUntilReady();
+            var button = Button(EVnPlaybackButtonKind.AutoPlay);
             var hostMenu = new GameObject("HostMenu");
             hostMenu.transform.SetParent(_rig.Manager.transform);
-            _events.SetSelectedGameObject(hostMenu);
-            yield return null;
-            Assert.AreSame(hostMenu, Selected, "宿主自己的界面拿走的不抢");
-            _events.SetSelectedGameObject(_continueButton);
-            yield return null;
-            Assert.AreSame(_continueButton, Selected, "让出去之后不再来抢");
+            var inputField = Child("InputField");   // 台词里弹出的输入框，在对话画布里
+            foreach (var other in new[] { hostMenu, inputField })
+            {
+                _events.SetSelectedGameObject(button);
+                yield return null;
+                _events.SetSelectedGameObject(other);
+                yield return null;
+                Assert.AreSame(other, Selected);
+                _events.SetSelectedGameObject(_continueButton);
+                yield return null;
+                Assert.AreSame(_continueButton, Selected, "让出去之后不再来抢");
+            }
 
             _events.SetSelectedGameObject(button);
             yield return null;
@@ -104,6 +149,29 @@ namespace Ale.VnFramework.Tests
             _events.SetSelectedGameObject(_continueButton);
             yield return null;
             Assert.AreSame(_continueButton, Selected, "玩家自己移开的不拿回来");
+
+            _events.SetSelectedGameObject(button);
+            yield return null;
+            _devices.alwaysAutoFocus = false;
+            _devices.inputDevice = InputDevice.Mouse;
+            _events.SetSelectedGameObject(_continueButton);   // 改用鼠标点了铺满全屏的继续按钮
+            yield return null;
+            Assert.AreSame(_continueButton, Selected, "鼠标点的不拿回来");
+        }
+
+        [UnityTest]
+        public IEnumerator Submit_DoesNothing_WhenMouseCouldNotReachItEither([Values] bool isPaused)
+        {
+            yield return PlayUntilReady();
+            var button = Button(EVnPlaybackButtonKind.AutoPlay);
+            _events.SetSelectedGameObject(button);
+            yield return null;
+            if (isPaused) _rig.Manager.Pause();
+            else _rig.Manager.StopVnStory();
+            Submit();
+            Assert.IsFalse(_playback.AutoPlay);
+            yield return null;
+            Assert.IsNull(Selected, "收起之后不应还占着焦点");
         }
 
         [UnityTest]
@@ -121,8 +189,7 @@ namespace Ale.VnFramework.Tests
         public IEnumerator HiddenUi_ComesBackBySubmitOrCancel_WithoutTouchingTheLine([Values] bool isSubmit)
         {
             var hider = _rig.Manager.gameObject.AddComponent<VnUiHider>();
-            _rig.Player.Play("A");
-            yield return new WaitForSeconds(0.6f);
+            yield return PlayUntilReady();
             var button = Button(EVnPlaybackButtonKind.HideUi);
             _events.SetSelectedGameObject(button);
             yield return null;

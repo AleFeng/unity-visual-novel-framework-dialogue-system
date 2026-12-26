@@ -28,6 +28,7 @@ namespace Ale.VnFramework.Tests
         public readonly CanvasGroup UiGroup;
         public readonly CanvasGroup MaskGroup;
         public readonly SpriteRenderer Background;
+        public readonly FakeDialogueUi Ui;
         public readonly FakeAssets Assets = new FakeAssets();
         public readonly FakeAudio Audio = new FakeAudio();
 
@@ -67,9 +68,9 @@ namespace Ale.VnFramework.Tests
             Set("srBackgroundCurrent", Background);
             Set("srBackgroundLast", Child<SpriteRenderer>("BackgroundLast"));
 
-            var ui = Child<FakeDialogueUi>("DialogueUi");
+            Ui = Child<FakeDialogueUi>("DialogueUi");
             _root.SetActive(true);
-            controller.dialogueUI = ui;
+            controller.dialogueUI = Ui;
 
             _playerObject = new GameObject("VnTestPlayer");
             Player = _playerObject.AddComponent<VnStoryPlayer>();
@@ -164,7 +165,6 @@ namespace Ale.VnFramework.Tests
             new SelectedResponseEventArgs(DialogueManager.currentConversationState.pcResponses[index]));
     }
 
-    /// <summary>只负责存在的对话 UI。</summary>
     /// <summary>只有时长、没有画面的动画后端：任何状态名都认，每条动画都是 2 秒。</summary>
     internal sealed class FakeAnimator : AnimatorBase
     {
@@ -197,14 +197,16 @@ namespace Ale.VnFramework.Tests
         }
     }
 
+    /// <summary>只记下显示过哪些台词的对话 UI。</summary>
     internal sealed class FakeDialogueUi : MonoBehaviour, IDialogueUI
     {
+        public readonly List<string> Shown = new List<string>();
 #pragma warning disable 67
         public event EventHandler<SelectedResponseEventArgs> SelectedResponseHandler;
 #pragma warning restore 67
         public void Open() { }
         public void Close() { }
-        public void ShowSubtitle(Subtitle subtitle) { }
+        public void ShowSubtitle(Subtitle subtitle) => Shown.Add(subtitle.formattedText.text);
         public void HideSubtitle(Subtitle subtitle) { }
         public void ShowResponses(Subtitle subtitle, Response[] responses, float timeout) { }
         public void HideResponses() { }

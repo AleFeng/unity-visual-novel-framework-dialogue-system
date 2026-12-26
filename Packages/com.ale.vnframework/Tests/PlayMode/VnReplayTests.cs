@@ -24,7 +24,7 @@ namespace Ale.VnFramework.Tests
             a.dialogueEntries[1].conditionsString = "false";                // 准入条件不成立，回放照样能看
             a.dialogueEntries[1].userScript = "Variable[\"Love\"] = Variable[\"Love\"] + 1; Variable[\"Met\"] = true; Variable[\"Nick\"] = \"新\"";
             a.dialogueEntries[2].outgoingLinks.Add(new Link(1, 2, 2, 1));
-            _rig = new VnTestRig(a, VnTestRig.Conversation(2, "B", VnTestRig.Line(), VnTestRig.Line()));
+            _rig = new VnTestRig(a, VnTestRig.Conversation(2, "B", VnTestRig.Line(), VnTestRig.Line()), VnTestRig.Conversation(3, "C", VnTestRig.Line()));
             AddVariable("Love", FieldType.Number, 5f);
             AddVariable("Met", FieldType.Boolean, false);
             AddVariable("Nick", FieldType.Text, "旧");
@@ -77,7 +77,7 @@ namespace Ale.VnFramework.Tests
             Assert.IsTrue(_rig.Manager.ReplayVnStory("A", () =>
             {
                 finished++;
-                isUntouchedInCallback = !_rig.Manager.IsReplaying && DialogueLua.GetVariable("Love").asInt == 5;
+                isUntouchedInCallback = DialogueLua.GetVariable("Love").asInt == 5;
             }));
             Assert.IsTrue(_rig.Manager.IsReplaying);
             Assert.AreEqual(6, DialogueLua.GetVariable("Love").asInt, "回放中脚本照常执行");
@@ -125,6 +125,48 @@ namespace Ale.VnFramework.Tests
             _rig.Manager.LoadSaveData(save);
             _rig.Manager.AbortVnStory();
             Assert.AreEqual(8, DialogueLua.GetVariable("Love").asInt);
+        }
+
+        [UnityTest]
+        public IEnumerator StoryEnded_CanTellItWasAReplay_AndTheNextOneIsNot([Values("A", "C")] string title)
+        {
+            yield return WatchB();
+            bool? isReplay = null;
+            _rig.Manager.StoryEnded += _ => isReplay = _rig.Manager.IsReplaying;
+            _rig.Manager.ReplayVnStory(title);
+            yield return new WaitForSeconds(FadeTime);
+            _rig.Continue();
+            _rig.Continue();   // A 撞上边界，C 自然播完
+            yield return new WaitForSeconds(FadeTime);
+            Assert.AreEqual(true, isReplay);
+            Assert.IsFalse(_rig.Manager.IsReplaying);
+        }
+
+        [UnityTest]
+        public IEnumerator PlayingTheNextInTheCallback_IsNotBlockedByTheReplayFence()
+        {
+            yield return WatchB();
+            _rig.Manager.ReplayVnStory("C", () => _rig.Manager.StartVnStory("B"));
+            yield return new WaitForSeconds(FadeTime);
+            _rig.Continue();
+            yield return new WaitForSeconds(FadeTime);
+            Assert.AreEqual("B", VnTestRig.Playing);
+            Assert.IsFalse(_rig.Manager.IsReplaying);
+            _rig.Continue();
+            _rig.Continue();
+            Assert.AreEqual(2, _events, "普通剧情照常报进出");
+        }
+
+        [UnityTest]
+        public IEnumerator HostGetterThrows_DoesNotStayInReplay()
+        {
+            yield return WatchB();
+            _rig.Manager.RegisterVariableGetter("Bad", () => throw new System.InvalidOperationException("宿主的错"));
+            Assert.Throws<System.InvalidOperationException>(() => _rig.Manager.ReplayVnStory("A"));
+            Assert.IsFalse(_rig.Manager.IsReplaying);
+            Assert.IsFalse(_rig.Manager.HasConversationFence);
+            DialogueLua.SetVariable("Love", 7);
+            Assert.AreEqual(7, _rig.Manager.GetSaveData().choices.Single().value, "之后的存档不能还是旧快照");
         }
 
         [UnityTest]

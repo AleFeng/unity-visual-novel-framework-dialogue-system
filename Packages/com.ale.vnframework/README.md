@@ -17,7 +17,7 @@ Dialogue System 负责对话数据、分支逻辑与 Lua 环境；本插件把�
 | 演出对象 | 字段条目（默认标题） | 内容值格式 | 说明 |
 |---|---|---|---|
 | **背景** | `Background` | 图片文件名 | 切换场景背景 |
-| | `BackgroundFadeDuration` | 秒（默认 `0.3`） | 淡入淡出时长 |
+| | `BackgroundFadeDuration` | 秒（默认 `0.3`） | 淡入淡出时长，写了之后一直生效 |
 | **角色** | `Actor1Prefab` ~ `Actor3Prefab` | `文件夹/预制体名\|延迟` | 出场；置空则清除。延迟（秒）可不填；玩家提前翻页时立即出场 |
 | | `Actor1Pos` ~ | `X\|Y\|Z\|速度倍率` | 位置，可只填前几项 |
 | | `Actor1Rotate` ~ | `X\|Y\|Z\|速度倍率` | 旋转 |
@@ -574,6 +574,7 @@ VnStoryManager.Instance.ResetAll();
 
 - 读档时写回存档里的值；存档里没有的、以及开新游戏时，还原成剧情库里的初始值，不会带着上一局的选择。
 - 支持整数与是 / 否两种变量，要先在剧情库里声明。按名字存，剧本重导入不受影响。
+- 按章节动态加载剧情库时，没加载的那部分变量会原样留在存档里，等库加载进来、下一次开播或存档时再写回。
 - 留空（默认）时框架不碰任何变量，与 1.11.0 相同。
 
 **播放设置**（自动播放、倍速等）默认跟着剧情存档走：读旧档、开新游戏都会改掉玩家当前的设置。想让它们独立于存档，
@@ -608,12 +609,14 @@ playback.StateChanged += RefreshMyIcons;
 
 1.12.0 起。样例已经配好：方向键（或手柄摇杆、十字键）从继续按钮移到右下角的按钮条，“确认”生效。
 
-- **播放按钮**：除 `VnPlaybackButton` 外再挂一个 `VnPlaybackSelectable`，才能被选中。选中之后焦点一直留着，直到玩家自己移开；
+- **播放按钮**：除 `VnPlaybackButton` 外再挂一个 `VnPlaybackSelectable`，才能被选中。选中之后焦点一直留着，直到玩家自己移开、弹出选项或界面收起；
   鼠标点击不会选中它，只用鼠标时和没挂一样。快进没有“松开”，改成按一下开、再按一下停。
 - **怎么移到按钮条**：继续按钮铺满全屏，自动导航找不到按钮条，要在它的 Navigation 里选 Explicit，把 Select On Down / Right 指到某个播放按钮。
 - **隐藏 UI**：隐藏期间按“确认”或“取消”恢复，不会把看不见的台词翻过去。
 - **对话历史面板**：打开后上下逐句移动，“确认”重听那一句，“取消”关闭，焦点回到打开前的位置。条目上的 `Cursor Mark` 是移到时才显示的底色。
-- **键盘要多配一处**：Dialogue Manager 上 `Input Device Manager` 的 `Key Input Switches Mode To` 默认是 `Mouse`，按键盘不会自动选中继续按钮，改成 `Keyboard` 即可。手柄不用改。
+- **键盘要多配一处**：Dialogue Manager 上 `Input Device Manager` 的 `Key Input Switches Mode To` 默认是 `Mouse`，按键盘不会自动选中继续按钮，改成 `Keyboard`。
+  用旧版输入（Input Manager）的项目还要在 `Key Buttons To Check` 里填 `Horizontal`、`Vertical`、`Submit`，否则只有 Esc 会切到键盘模式。手柄不用改。
+- **留意 Dialogue System 自己的取消键**：`Input Settings` 里 `Cancel Conversation` 默认是 Esc，在选项上按它会直接结束整段剧情；`Cancel` 配了 Esc 的话，关历史面板、恢复界面时会顺带翻过一句。不需要就把它们清空。
 
 按哪个键算“确认”“取消”由 EventSystem 的输入模块决定，本包不绑任何按键。从旧版样例复制出去的界面不改也照常工作，只是选不到播放按钮。
 
@@ -692,8 +695,10 @@ playback.StateChanged += RefreshMyIcons;
 
 - 字段标题与资源路径以所选管理器的配置为准，改过标题的项目不用另外设置。
 - **自定义字段不会误报**：只有和已知标题很像时才报。确实是自己加的，填进「忽略的字段」。
-- 只写动画、没写预制体的句子，按本会话在同一个槽位用过的预制体来查；有一个查不了（没挂动画播放器、动画后端没启用）就不下结论。
+- 只写动画、没写预制体的句子，按本会话在同一个槽位用过的预制体来查；有一个查不了（没配动画播放器、动画后端没启用），
+  或别的会话会流进本会话（场上可能是上一段留下的），就不下结论。
 - 只看剧本里写了什么：宿主代码里用 Lua 声明的变量、运行时拼出来的内容查不到。
+- 每次查一个剧情库。分成几个库按章节加载的，指向别的库的链接与变量会被报出来，可以先合并再查。
 
 要接进自己的自检或出包流程，调用 `VnStoryChecker.Check`，见 [API](#vnstorychecker)。Dialogue System 自带的 Database 标签页另有检查 Sequence 语法等功能，可以配合使用。
 
@@ -820,7 +825,7 @@ public class VnStoryManager : ToolkitMonoSingleton<VnStoryManager>
 
 | 成员 | 说明 |
 |---|---|
-| `bool StartVnStory(string conversationName = null, Action onFinished = null, bool autoStopOnFinished = true, bool skipStartEntryConditions = false)` | 开始演出。UI / 背景 / 角色的**淡入只做一次**（重复调用会跳过），但传入的对话名每次都会尝试播放。<br>**返回指定的对话是否真的开始了**：名字不存在、入口条件不成立，或已有别的对话在进行而 Dialogue System 没开启打断（`Interrupt Active Conversations`，默认关）时返回 `false`，告警写明原因，为它淡入的对话框会收回，不触发 `onFinished`。上一次收场还在淡出时，先当场收完再开。<br>`onFinished`：该段对话播放完成后触发；**自然播完与中途 `StopVnStory` 都会触发**，两者经 DS 同一个 `OnConversationEnd` 收口、框架无从区分。经 `OnConversationEnd` 派发，覆写该方法的子类**必须调 base**。<br>`autoStopOnFinished`（1.6.1 起，默认 `true`）：播完后自动 `StopVnStory()`。回调里若接着开了下一段对话则自动跳过，不会把新剧情立刻淡出。传 `false` 用于连播。<br>`skipStartEntryConditions`（1.6.2 起，默认 `false`）：跳过**入口节点的条件判定**。会话的 START 指向首个真实节点，那个节点的条件顺带成了「本会话的准入门」——条件不成立时（`falseConditionAction` 为 Block）START 没有任何有效出边，`StartConversation` 原地返回，**一行都不播、也不发 `OnConversationEnd`**，本方法返回 `false`。传 `true` 改为直接以首个真实节点为入口开播，用于**准入已由外部判定**的场景（剧情回顾等）。只影响入口这一步，开播后各出边上的条件照常求值。 |
+| `bool StartVnStory(string conversationName = null, Action onFinished = null, bool autoStopOnFinished = true, bool skipStartEntryConditions = false)` | 开始演出。UI / 背景 / 角色的**淡入只做一次**（重复调用会跳过），但传入的对话名每次都会尝试播放。<br>**返回指定的对话是否真的开始了**：名字不存在、入口条件不成立，或已有别的对话在进行而 Dialogue System 没开启打断（`Interrupt Active Conversations`，默认关）时返回 `false`，告警写明原因，为它淡入的对话框会收回，不触发 `onFinished`。上一次收场还在淡出时，先当场收完再开。<br>`onFinished`：该段对话播放完成后触发；**自然播完与中途 `StopVnStory` 都会触发**，要区分就在回调里查 `LastEndReason`（1.12.0 起）。经 `OnConversationEnd` 派发，覆写该方法的子类**必须调 base**。<br>`autoStopOnFinished`（1.6.1 起，默认 `true`）：播完后自动 `StopVnStory()`。回调里若接着开了下一段对话则自动跳过，不会把新剧情立刻淡出。传 `false` 用于连播。<br>`skipStartEntryConditions`（1.6.2 起，默认 `false`）：跳过**入口节点的条件判定**。会话的 START 指向首个真实节点，那个节点的条件顺带成了「本会话的准入门」——条件不成立时（`falseConditionAction` 为 Block）START 没有任何有效出边，`StartConversation` 原地返回，**一行都不播、也不发 `OnConversationEnd`**，本方法返回 `false`。传 `true` 改为直接以首个真实节点为入口开播，用于**准入已由外部判定**的场景（剧情回顾等）。只影响入口这一步，开播后各出边上的条件照常求值。 |
 | `void StopVnStory(bool clearAllData = true, Action onComplete = null)` | 停止演出。⚠️ 停对话发生在 UI 淡出的**完成回调**里，不是同步；且仅当 `clearAllData` 为 true 时才停。<br>`onComplete`（1.6.6+）：收场**真正完成**（对话已停、UI 已淡到全透明）后触发——需要「等它彻底停妥」的调用方不必自己数帧。本来就没在演出时立刻兑现；上一次收场还在淡出时并进那一次，等它停妥。 |
 | `void AbortVnStory()` | 立即终止（宿主回标题、读档时用）：作废播完回调与还没兑现的 `StopVnStory` 回调（都不触发）、停黑幕转场并揭掉黑幕、停 Dialogue System 的对话（照常派发 `OnConversationEnd`）、撤会话围栏、对话框立刻透明且不挡点击、清舞台、隐藏 UI 的恢复。没在演出时调用无副作用。`StopVnStory(false)` 之后对话仍在进行、再调 `StopVnStory(true)` 会直接返回，那时用本方法。 |
 | `void Pause()` / `void Resume()` / `bool IsPaused { get; }` | 剧情演出的全局暂停与继续，重复调用无副作用，与 `Time.timeScale` 无关。停住 Dialogue System、自动播放与快进、演出补间、黑幕转场、本行语音与对话画布的点击；详见[全局暂停](#全局暂停)。 |
@@ -851,6 +856,7 @@ public class VnStoryManager : ToolkitMonoSingleton<VnStoryManager>
 - 连播的段与段之间不触发 `StoryEnded`。连播时开了 `stopAtConversationBoundary`、又真的撞上边界的那几段是各自收场的，各报一次；要等整队播完，用 `PlaySequence` 的回调。
 - `StopVnStory(false)` 只是暂时离开，三个都不触发，回来续播接着算。
 - 事件里可以直接开下一段；事件里抛的异常会被记录，不影响收场。
+- ⚠️ 流进下一段时，“读完 A”发出的那一刻，下一段第一句的脚本**已经执行过**。在这里自动存档、之后又从下一段开头重播的话，那一句的变量会再加一次；介意就在收到“读完”后等到 `StoryEnded`，或给那一句的脚本加防重。
 
 ### 剧情回放
 
@@ -859,7 +865,7 @@ public class VnStoryManager : ToolkitMonoSingleton<VnStoryManager>
 | 成员 | 说明 |
 |---|---|
 | `bool ReplayVnStory(string conversationName, Action onFinished = null)` | 回放一段会话。会话不存在、已有对话在进行时返回 `false`，什么都不改。`onFinished` 触发时已经还原，可以直接存档；自然播完与被停掉都会触发，作废的不触发。 |
-| `bool IsReplaying { get; }` | 是否正在回放。 |
+| `bool IsReplaying { get; }` | 当前这场是不是回放。从开播起一直为真，直到 `StoryEnded` 发完，或接着开了下一段普通剧情——所以在 `StoryEnded` 里也能用它判断。 |
 
 - 只播这一段，流到会话边界就停；入口节点的条件不判定，能不能看由宿主决定。
 - 回放期间 `GetSaveData()` 取到的仍是回放前的内容；`ConversationEntered` 与 `ConversationCompleted` 不触发。
@@ -1317,7 +1323,7 @@ public static class VnStoryChecker
     // manager 传预制体或场景里的都行；ignoredFields 是不必再报的自定义字段名，可空
     public static List<VnStoryIssue> Check(DialogueDatabase database, VnStoryManager manager,
                                            ICollection<string> ignoredFields = null);
-    // 资源地址 → 资产路径。启用 Addressables 时由框架登记；自己有一套地址规则的可以换掉
+    // 资源地址 → 资产路径。启用 Addressables 时由框架登记；为 null 时按 Resources 路径查。自己有一套地址规则的可以换掉
     public static Func<Dictionary<string, string>> CollectAddresses;
 }
 

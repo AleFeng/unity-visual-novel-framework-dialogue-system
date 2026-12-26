@@ -60,14 +60,17 @@ namespace Ale.VnFramework
             float rate = category == EVnAudioCategory.Voice ? VnPlaybackRate.Playback : 1f;
             if (!Mathf.Approximately(pitch, rate) || manager.AudioLibraryArray == null) return pitch;
 
+            // 与 Fs 的规则一致：同名的以后面的为准，配了模板的以模板为准
+            AudioSourceConfig config = null;
             foreach (var library in manager.AudioLibraryArray)
             {
                 if (!library) continue;
                 foreach (var group in library.GetAudioGroups())
                     foreach (var entry in group.GetEntries())
-                        if (entry.Key == audioKey) return entry.AudioSourceConfig.Pitch * rate;
+                        if (entry.Key == audioKey) config = entry.AudioSourceConfig;
             }
-            return pitch;
+            if (config == null) return pitch;
+            return (config.TemplateAudioSource ? config.TemplateAudioSource.pitch : config.Pitch) * rate;
         }
 
         // 只传这四个参数，后端的 fadeDuration / replaySameOne / playIntervalMin 保持其默认值。

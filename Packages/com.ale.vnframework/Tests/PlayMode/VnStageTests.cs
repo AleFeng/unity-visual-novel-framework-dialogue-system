@@ -264,6 +264,10 @@ namespace Ale.VnFramework.Tests
             CollectionAssert.AreEqual(new[] { "idle", "smile" }, head.Played);
             Assert.AreSame(head.transform, anchor.GetChild(1), "不应重新创建");
 
+            Head("DialogueHeadAnim", "");
+            Head("DialogueHeadAnim", "smile");
+            CollectionAssert.AreEqual(new[] { "idle", "smile" }, head.Played, "模板里留着的空字段不算：表情还在，同一个不会重新起播");
+
             Head("DialogueHeadPrefab", "");
             Head("DialogueHeadAnim", "idle");
             yield return new WaitForSeconds(0.5f);
@@ -278,6 +282,17 @@ namespace Ale.VnFramework.Tests
             var subtitle = new Subtitle(speaker, speaker, FormattedText.Parse("x"), "", "", entry);
             typeof(VnStoryManager).GetMethod("OnConversationLineDialogueHeadPrefabChange", BindingFlags.Instance | BindingFlags.NonPublic)
                 .Invoke(_rig.Manager, new object[] { subtitle });
+        }
+
+        [UnityTest]
+        public IEnumerator BackgroundFadeDurationField_TakesEffectAndStays()
+        {
+            Build(VnTestRig.Line("BackgroundFadeDuration", "1.5"), VnTestRig.Line(), VnTestRig.Line("BackgroundFadeDuration", "快"));
+            yield return null;
+            Assert.AreEqual(1.5f, _rig.Manager.backgroundFadeDuration);
+            _rig.Continue();
+            _rig.Continue();
+            Assert.AreEqual(1.5f, _rig.Manager.backgroundFadeDuration, "认不出的数字保持原值");
         }
 
         [UnityTest]

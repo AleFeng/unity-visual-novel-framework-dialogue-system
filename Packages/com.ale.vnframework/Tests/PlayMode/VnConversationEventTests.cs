@@ -22,7 +22,7 @@ namespace Ale.VnFramework.Tests
             _log.Clear();
             var a = VnTestRig.Conversation(1, "A", VnTestRig.Line(), VnTestRig.Line());
             a.dialogueEntries[2].outgoingLinks.Add(new Link(1, 2, 2, 1));   // A 的末句直接链到 B
-            _rig = new VnTestRig(a,
+            _rig = new VnTestRig(a, VnTestRig.Choice(4, "D"),
                 VnTestRig.Conversation(2, "B", VnTestRig.Line(), VnTestRig.Line()),
                 VnTestRig.Conversation(3, "C", VnTestRig.Line()));
             _rig.Manager.ConversationEntered += title => _log.Add("进 " + title);
@@ -162,6 +162,81 @@ namespace Ale.VnFramework.Tests
             yield return new WaitForSeconds(FadeTime * 2f);
             Assert.AreEqual("C", VnTestRig.Playing);
             Assert.AreEqual(1f, _rig.UiGroup.alpha, 0.001f, "新的一场不应被上一场的收场带走");
+        }
+
+        [UnityTest]
+        public IEnumerator PlayingAnotherAfterStop_KeepsBothCallbacks([Values("B", "C")] string next)
+        {
+            int first = 0, second = 0;
+            bool isStarted = false;
+            _rig.Manager.StoryEnded += _ =>
+            {
+                if (isStarted) return;
+                isStarted = true;
+                _rig.Manager.StartVnStory(next, () => second++);
+            };
+            _rig.Manager.StartVnStory("B", () => first++);
+            yield return new WaitForSeconds(FadeTime);
+            _rig.Manager.StopVnStory();
+            yield return new WaitForSeconds(FadeTime);
+            Assert.AreEqual(next, VnTestRig.Playing);
+            Assert.AreEqual(1, first, "上一场的回调不应被顶掉");
+            Assert.AreEqual(0, second, "新一场刚开播，不应被当场兑现");
+
+            Continue(2);
+            yield return new WaitForSeconds(FadeTime * 2f);
+            Assert.AreEqual(1, first);
+            Assert.AreEqual(1, second);
+            Assert.AreEqual(0f, _rig.UiGroup.alpha, 0.001f, "新一场播完照常收场");
+        }
+
+        [UnityTest]
+        public IEnumerator CancelledChoice_IsNotCompleted()
+        {
+            _rig.Player.Play("D");
+            yield return null;
+            Continue(1);
+            DialogueManager.instance.conversationController.GotoState(null);   // 选项上按取消键走的就是这里
+            yield return new WaitForSeconds(FadeTime);
+            CollectionAssert.AreEqual(new[] { "进 D", "停 Stopped" }, _log);
+        }
+
+        [UnityTest]
+        public IEnumerator FencedLine_IsNeverShown_EvenWhenAnotherStartsAtOnce([Values] bool isNextStarted)
+        {
+            if (isNextStarted) _rig.Manager.ConversationCompleted += title => { if (title == "A") _rig.Manager.StartVnStory("C"); };
+            _rig.Manager.SetConversationFence(new[] { "A" });
+            _rig.Manager.StartVnStory("A");
+            yield return new WaitForSeconds(FadeTime);
+            Continue(2);
+            CollectionAssert.AreEqual(isNextStarted ? new[] { "A1", "A2", "C1" } : new[] { "A1", "A2" }, _rig.Ui.Shown);
+            yield return new WaitForSeconds(FadeTime);
+            Assert.AreEqual(isNextStarted ? "C" : null, VnTestRig.Playing);
+            Assert.IsTrue(_rig.Manager.ReadHistory.IsUnread(DialogueManager.masterDatabase.GetConversation(2).GetDialogueEntry(2)), "围栏外不应继续往下走");
+        }
+
+        [UnityTest]
+        public IEnumerator LeftTemporarily_ThenFinishedInBackground_StillEnds()
+        {
+            _rig.Manager.SetConversationFenceRule(title => title != "B");
+            _rig.Manager.StartVnStory("C");
+            yield return new WaitForSeconds(FadeTime);
+            _rig.Manager.StopVnStory(false);
+            yield return new WaitForSeconds(FadeTime);
+            Continue(1);
+            CollectionAssert.AreEqual(new[] { "进 C", "停 Finished", "完 C" }, _log);
+            Assert.IsFalse(_rig.Manager.HasConversationFence);
+        }
+
+        [UnityTest]
+        public IEnumerator SequenceStoppedBetweenSegments_IsReportedAsStopped()
+        {
+            _rig.Player.PlaySequence(new[] { "B", "C" });
+            yield return new WaitForSeconds(FadeTime);
+            Continue(2);
+            _rig.Player.Stop();   // 第二段要等一帧才开播
+            yield return new WaitForSeconds(FadeTime);
+            CollectionAssert.AreEqual(new[] { "进 B", "完 B", "停 Stopped" }, _log);
         }
     }
 }

@@ -18,6 +18,8 @@ namespace Ale.VnFramework
     /// <para>不绑任何按键：样例用 <c>VnPlaybackButton</c> 打开，滚轮或键盘由宿主接到
     /// <see cref="Open"/> / <see cref="Close"/>。</para>
     /// </summary>
+    // 早于 EventSystem（-1000），理由同 VnPlaybackSelectable
+    [DefaultExecutionOrder(-1100)]
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Canvas), typeof(GraphicRaycaster))]
     public class VnBacklogPanel : MonoBehaviour, IMoveHandler, ISubmitHandler, ICancelHandler
@@ -160,6 +162,8 @@ namespace Ale.VnFramework
             scrollRect.velocity = Vector2.zero;
             scrollRect.content.localPosition += new Vector3(0f, offset, 0f);
         }
+
+        private void LateUpdate() => VnUiFocus.TryKeep(gameObject);
 
         private void Update()
         {
