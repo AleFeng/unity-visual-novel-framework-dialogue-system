@@ -473,6 +473,10 @@ Dialogue System 的参数类型只有 Bool / Double / String / 数据库实体�
 剧情暂停、隐藏 UI、开始收场）都会停掉它。途中每一句照常走完——脚本、变量、`RegisterGameplaySystem` 的回调都执行，舞台、背景音乐与环境音逐句更新，
 停下时就是那一句该有的样子；只有**音效与语音不放**。资源还在加载时会等，没进过内存的长剧情因此会慢一些。
 
+**跳过整段剧情**用 `SkipStory()`（1.12.0 起）：与上面的跳过相同，但不停在没读过的台词（不改动玩家的「新对话停止」设置），连播时一段播完接着跳下一段，
+直到弹出选项或整场结束。和直接 `StopVnStory()` 的区别是每一句都真的走到：脚本与变量照常执行，已读与 [`ConversationCompleted`](#会话进出与结束原因) 照常，
+剧情进度不会因此缺一段。样例的按钮条没有放这个按钮，要用的话给自己的按钮挂 `VnPlaybackButton`，用途选 `SkipStory`。
+
 ### 全局暂停
 
 `VnStoryManager.Instance.Pause()` / `Resume()` / `IsPaused`：把剧情演出整体停住、从原处接着走。
@@ -584,6 +588,7 @@ playback.ToggleStopOnUnread();
 playback.BeginFastForward();   // 按下时
 playback.EndFastForward();     // 松开时（务必成对，否则倍率会一直卡住）
 playback.SkipToNextChoice();   // 跳到下一个选项；CancelSkip() 取消
+playback.SkipStory();          // 跳过整段剧情；同样用 CancelSkip() 取消
 playback.StateChanged += RefreshMyIcons;
 ```
 
@@ -1035,6 +1040,8 @@ public class VnPlaybackController : MonoBehaviour
     public EVnFastForwardState FastForwardState { get; }
     public bool IsFastForwarding { get; }
     public bool IsSkipping { get; }                      // 正在跳到下一个选项，此时 IsFastForwarding 也为 true
+    public bool IsSkippingStory { get; }                 // 正在跳过整段剧情（1.12.0+），连播的段与段之间也为 true
+    public bool IsResponseMenuOpen { get; }              // 选项菜单是否正开着（1.12.0+）
     public bool StopOnUnread { get; set; }
     public float FastForwardRate { get; set; }           // 快进倍率：补间/延时/动画/粒子/语音（默认 10）
     public float FastForwardTypewriterRate { get; set; } // 快进时的打字机倍率（默认 30）
@@ -1050,7 +1057,8 @@ public class VnPlaybackController : MonoBehaviour
     public void EndFastForward();              // 松开。务必与 Begin 成对
     public void ForceStopFastForward();
     public void SkipToNextChoice();            // 不用按住，每帧一句。没有对话、选项已弹出、暂停或隐藏 UI 时不响应
-    public void CancelSkip();
+    public void SkipStory();                   // 跳过整段剧情（1.12.0+）：不停在未读，连播时跨段继续
+    public void CancelSkip();                  // 两种跳过都用它取消
 
     public VnPlaybackSettingsData GetSettings();
     public void ApplySettings(VnPlaybackSettingsData data);   // 不触发 StateChanged
@@ -1140,7 +1148,7 @@ protected virtual void OnConversationChoiceSelected(Subtitle subtitle); // 分�
 ### `VnPlaybackButton` / `VnUiHider`
 
 ```csharp
-public enum EVnPlaybackButtonKind { AutoPlay, SpeedTier, FastForward, StopOnUnread, HideUi, Backlog, SkipToChoice }
+public enum EVnPlaybackButtonKind { AutoPlay, SpeedTier, FastForward, StopOnUnread, HideUi, Backlog, SkipToChoice, SkipStory }
 
 // 挂在按钮物体上，按 kind 自动接控制器并切换开 / 关两张图。
 // 走 EventSystem 的指针事件，与输入后端无关；快进是长按，其余是点击。

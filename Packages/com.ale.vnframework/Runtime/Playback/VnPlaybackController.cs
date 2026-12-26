@@ -84,6 +84,8 @@ namespace Ale.VnFramework
         private EVnFastForwardState _fastForwardState;
         // 正在跳到下一个选项。它是快进的一种：状态同样是 Active，只是不用按住、每帧推进一句。快进一停就跟着清掉
         private bool _isSkipping;
+        // 正在跳过整段剧情。跳过途中 _isSkipping 也为 true；一段播完、下一段还没开播的空当里只有它为 true
+        private bool _isSkippingStory;
         private bool _stopOnUnread;
 
         private Coroutine _advanceRoutine;
@@ -126,6 +128,12 @@ namespace Ale.VnFramework
 
         /// <summary>是否正在跳到下一个选项（<see cref="SkipToNextChoice"/>）。期间 <see cref="IsFastForwarding"/> 也为 true。</summary>
         public bool IsSkipping => _isSkipping;
+
+        /// <summary>是否正在跳过整段剧情（<see cref="SkipStory"/>）。连播的段与段之间也为 true。</summary>
+        public bool IsSkippingStory => _isSkippingStory;
+
+        /// <summary>选项菜单是否正开着，等玩家选。</summary>
+        public bool IsResponseMenuOpen => _isResponseMenuOpen;
 
         /// <summary>新对话停止开关。默认开启。</summary>
         public bool StopOnUnread
@@ -274,10 +282,11 @@ namespace Ale.VnFramework
         public void BeginFastForward()
         {
             if (_isStoryPaused) return;
-            if (_isSkipping)
+            if (_isSkipping || _isSkippingStory)
             {
                 // 跳过途中按住快进：改由手控制，松开即停
                 _isSkipping = false;
+                _isSkippingStory = false;
                 RefreshAdvanceWatcher();
                 RaiseStateChanged();
             }
@@ -288,7 +297,13 @@ namespace Ale.VnFramework
         /// <summary>退出快进（松开时调用）。</summary>
         public void EndFastForward()
         {
-            if (_fastForwardState == EVnFastForwardState.Off) return;
+            bool wasSkippingStory = _isSkippingStory;
+            _isSkippingStory = false;
+            if (_fastForwardState == EVnFastForwardState.Off)
+            {
+                if (wasSkippingStory) RaiseStateChanged();   // 停在段与段之间的空当里
+                return;
+            }
             SetFastForwardState(EVnFastForwardState.Off);
         }
 
@@ -318,10 +333,27 @@ namespace Ale.VnFramework
             RaiseStateChanged();
         }
 
+        /// <summary>
+        /// 跳过整段剧情：与 <see cref="SkipToNextChoice"/> 一样每帧推进一句，但不停在没读过的台词（不改动 <see cref="StopOnUnread"/> 设置），
+        /// 连播时一段播完接着跳下一段，直到弹出选项或整场结束。
+        ///
+        /// <para>与直接 <see cref="VnStoryManager.StopVnStory"/> 的区别：每一句的脚本、变量与玩法回调都会执行，
+        /// 每一段都算读完，已读与 <see cref="VnStoryManager.ConversationCompleted"/> 照常。</para>
+        /// <para>停下的时机与不响应的场合同 <see cref="SkipToNextChoice"/>。</para>
+        /// </summary>
+        public void SkipStory()
+        {
+            if (_isSkippingStory) return;
+            SkipToNextChoice();
+            if (!_isSkipping) return;
+            _isSkippingStory = true;
+            RaiseStateChanged();
+        }
+
         /// <summary>取消跳过，停在当前这一句。没在跳过时什么都不做。</summary>
         public void CancelSkip()
         {
-            if (_isSkipping) EndFastForward();
+            if (_isSkipping || _isSkippingStory) EndFastForward();
         }
 
         #endregion
@@ -368,6 +400,7 @@ namespace Ale.VnFramework
             // 快进态不进存档：它是「按住」这个瞬时动作的产物，读档时必须回到未按住。
             _fastForwardState = EVnFastForwardState.Off;
             _isSkipping = false;
+            _isSkippingStory = false;
 
             ApplyRate();
             RefreshAdvanceWatcher();
@@ -384,6 +417,7 @@ namespace Ale.VnFramework
             _stopOnUnread = stopOnUnreadDefaultOn;
             _fastForwardState = EVnFastForwardState.Off;
             _isSkipping = false;
+            _isSkippingStory = false;
 
             ApplyRate();
             RefreshAdvanceWatcher();
@@ -495,7 +529,7 @@ namespace Ale.VnFramework
         // 行准备阶段，**早于** SimStatus 被打标——这是全流程里唯一能读到「更新前已读状态」的时刻。
         private void OnPreparingConversationLine(DialogueEntry entry)
         {
-            if (!_stopOnUnread) return;
+            if (!_stopOnUnread || _isSkippingStory) return;
             if (_fastForwardState != EVnFastForwardState.Active) return;
 
             var manager = VnStoryManager.Instance;
@@ -513,14 +547,57 @@ namespace Ale.VnFramework
         private void OnConversationLinePrepared(Subtitle subtitle)
         {
             _isResponseMenuOpen = false;
+            // 跳过整段剧情时，上一段播完、这一段开播：接着跳。收场淡出途中的行不算
+            if (_isSkippingStory && !_isSkipping && !IsStoryClosing) SkipToNextChoice();
             RefreshAdvanceWatcher();
         }
 
         private void OnConversationEndedEvent(Transform actor)
         {
             _isResponseMenuOpen = false;
+            if (!_isSkippingStory)
+            {
+                StopAdvanceRoutine();
+                ForceStopFastForward();
+                return;
+            }
+
+            // 播完回调里直接开了下一段的，新的一段此刻已经在播，接着跳；否则收回倍率，等下一段开播
+            if (DialogueManager.isConversationActive) RefreshAdvanceWatcher();
+            else SuspendStorySkip();
+        }
+
+        private static bool IsStoryClosing => VnStoryManager.Instance && VnStoryManager.Instance.IsClosing;
+
+        // 收回快进，但记着还在跳过整段剧情
+        private void SuspendStorySkip()
+        {
             StopAdvanceRoutine();
-            ForceStopFastForward();
+            SetFastForwardState(EVnFastForwardState.Off);
+        }
+
+        /// <summary>
+        /// 开始收场。撞上会话围栏的那种后面可能还有连播的下一段，跳过整段剧情时先记着；其余的一律停下。
+        /// </summary>
+        internal void HandleStoryClosing(bool isByFence)
+        {
+            if (isByFence && _isSkippingStory) SuspendStorySkip();
+            else ForceStopFastForward();
+        }
+
+        /// <summary>收场走完。连播的下一段会在一帧后开播，等不到就是真的结束了。</summary>
+        internal void HandleStoryEnded()
+        {
+            if (!_isSkippingStory) return;
+            if (isActiveAndEnabled) StartCoroutine(CorEndStorySkip());
+            else EndFastForward();
+        }
+
+        private IEnumerator CorEndStorySkip()
+        {
+            yield return null;
+            yield return null;
+            if (!_isSkipping) EndFastForward();
         }
 
         /// <summary>

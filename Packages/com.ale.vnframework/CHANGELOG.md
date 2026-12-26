@@ -17,6 +17,8 @@
 - **`UnregisterVariableGetter`**：注销已登记的变量取值器。
 - **会话进出事件与结束原因**：`ConversationEntered`、`ConversationCompleted`、`StoryEnded` 与 `LastEndReason`。顺着跨会话链接流过去的也能知道到了哪段、哪段读完了；播完回调里能分清是播完、撞上围栏、被停掉还是被作废。
 - **用函数设会话围栏**：`SetConversationFenceRule`，能写“遇到这几段就停”这类边界。
+- **跳过整段剧情**：`VnPlaybackController.SkipStory()` / `IsSkippingStory`。不停在没读过的台词，连播时跨段继续，直到弹出选项或整场结束；脚本、变量、已读与会话事件照常。
+  `EVnPlaybackButtonKind` 新增 `SkipStory`（加在末尾，已有预制体不受影响）。另外公开了 `IsResponseMenuOpen`。
 
 ### 修复
 

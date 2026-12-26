@@ -869,6 +869,7 @@ Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导�
 - 图标 发光时代表 已开启。
 - 快进时 被“新对话停止”打断后，需要 松开按钮 再重新按住，才会继续快进。
 - 跳到下一个选项 的途中，不会播放 特效音 与 语音。
+- 还有一种用途是 跳过整段剧情（Kind 选择 SkipStory），不会停在 没有看过的台词。示例的按钮条中 没有放置，需要时 可以自行添加按钮。
 - 是否看过台词，由 Dialogue System 记录。需要在 VnStoryManager预制体 的 Dialogue System Controller组件 上，勾选 Include Sim Status。示例的预制体 已经勾选。
 
 ## 对话历史面板

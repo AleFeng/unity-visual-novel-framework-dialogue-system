@@ -526,6 +526,9 @@ namespace Ale.VnFramework
         /// <summary>
         /// 演出界面是否已经完整地摆在玩家面前：淡入走完、没在收场、没有黑幕转场。
         /// </summary>
+        /// <summary>收场已经开始、淡出还没走完。</summary>
+        internal bool IsClosing => _isStopping;
+
         internal bool IsStoryUiReady => _isVnStoryStarted && _isUiFadeInCompleted && _screenMaskRoutine == null;
 
         /// <summary>
@@ -533,7 +536,7 @@ namespace Ale.VnFramework
         /// </summary>
         private void CloseInteractions()
         {
-            if (Playback) Playback.ForceStopFastForward();
+            if (Playback) Playback.HandleStoryClosing(_isStoppedByFence);
             StoryClosing?.Invoke();
         }
 
@@ -3331,7 +3334,7 @@ namespace Ale.VnFramework
             // 不再播放。避免 大量音频叠加播放。影响演出效果。
             ClearAllSfx();
             // 跳到下一个选项的途中每帧一句，音效与语音会叠成噪音，不放
-            if (Playback && Playback.IsSkipping) return;
+            if (Playback && (Playback.IsSkipping || Playback.IsSkippingStory)) return;
             // 音效
             for (int i = 0; i < audioSfxFieldTitle.Length; i++)
             {
@@ -3916,6 +3919,7 @@ namespace Ale.VnFramework
             if (!_isStoryRunning) return;
             _isStoryRunning = false;
             _isStoppedByFence = false;
+            if (Playback) Playback.HandleStoryEnded();
             RaiseConversationEvent(StoryEnded, LastEndReason);
         }
 

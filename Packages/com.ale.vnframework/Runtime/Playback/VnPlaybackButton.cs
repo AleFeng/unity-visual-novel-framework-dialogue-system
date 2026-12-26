@@ -21,6 +21,8 @@ namespace Ale.VnFramework
         Backlog,
         /// <summary>跳到下一个选项。途中再点一次取消。</summary>
         SkipToChoice,
+        /// <summary>跳过整段剧情。途中再点一次取消。</summary>
+        SkipStory,
     }
 
     /// <summary>
@@ -191,9 +193,11 @@ namespace Ale.VnFramework
                     else Debug.LogWarning("剧情演出 >> 隐藏UI 按钮没有找到 VnUiHider 组件，请把它挂到 VnStoryManager 上。");
                     break;
                 case EVnPlaybackButtonKind.SkipToChoice:
+                case EVnPlaybackButtonKind.SkipStory:
                     var controller = Controller;
                     if (!controller) break;
-                    if (controller.IsSkipping) controller.CancelSkip();
+                    if (controller.IsSkipping || controller.IsSkippingStory) controller.CancelSkip();
+                    else if (kind == EVnPlaybackButtonKind.SkipStory) controller.SkipStory();
                     else controller.SkipToNextChoice();
                     break;
                 case EVnPlaybackButtonKind.Backlog:
@@ -250,7 +254,11 @@ namespace Ale.VnFramework
                     break;
 
                 case EVnPlaybackButtonKind.SkipToChoice:
-                    Apply(c.IsSkipping);
+                    Apply(c.IsSkipping && !c.IsSkippingStory);
+                    break;
+
+                case EVnPlaybackButtonKind.SkipStory:
+                    Apply(c.IsSkippingStory);
                     break;
 
                 case EVnPlaybackButtonKind.StopOnUnread:

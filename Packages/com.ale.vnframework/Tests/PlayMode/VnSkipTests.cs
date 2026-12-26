@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using PixelCrushers.DialogueSystem;
@@ -112,16 +113,8 @@ namespace Ale.VnFramework.Tests
 
         public enum EStopBy { Cancel, HoldAndRelease, Pause, Abort, Stop, LeaveForNow, OutroTransition }
 
-        [UnityTest]
-        public IEnumerator Skip_CanBeStoppedMidway([Values] EStopBy by)
+        private void StopBy(EStopBy by)
         {
-            Build();
-            _rig.UseScreenMask(2f);
-            _rig.Player.Play("A");
-            yield return null;
-            _playback.SkipToNextChoice();
-            yield return null;
-            yield return null;
             switch (by)
             {
                 case EStopBy.Cancel: _playback.CancelSkip(); break;
@@ -132,6 +125,19 @@ namespace Ale.VnFramework.Tests
                 case EStopBy.LeaveForNow: _rig.Manager.StopVnStory(false); break;
                 case EStopBy.OutroTransition: _rig.Manager.PlayStoryOutroTransition(null); break;
             }
+        }
+
+        [UnityTest]
+        public IEnumerator Skip_CanBeStoppedMidway([Values] EStopBy by)
+        {
+            Build();
+            _rig.UseScreenMask(2f);
+            _rig.Player.Play("A");
+            yield return null;
+            _playback.SkipToNextChoice();
+            yield return null;
+            yield return null;
+            StopBy(by);
             Assert.IsFalse(_playback.IsSkipping);
             Assert.AreEqual(1f, VnPlaybackRate.Playback);
             int recorded = _rig.Manager.Backlog.Entries.Count;
@@ -172,6 +178,113 @@ namespace Ale.VnFramework.Tests
             _rig.Assets.CompletePending();
             for (int i = 0; i < 30 && _playback.IsSkipping; i++) yield return null;
             Assert.AreEqual(LineCount, CurrentLine);
+        }
+
+        /// <summary>A、B、C 三段各三句，另有一段单独的 X。</summary>
+        private void BuildSequence(List<string> completed)
+        {
+            var conversations = new List<Conversation>();
+            for (int id = 1; id <= 3; id++)
+                conversations.Add(VnTestRig.Conversation(id, "ABC".Substring(id - 1, 1), VnTestRig.Line(),
+                    VnTestRig.Line("AudioVoice1", "voice" + id), VnTestRig.Line()));
+            conversations.Add(VnTestRig.Conversation(4, "X", VnTestRig.Line()));
+            _rig = new VnTestRig(conversations.ToArray());
+            _playback = _rig.Manager.gameObject.AddComponent<VnPlaybackController>();
+            _playback.StopOnUnread = true;
+            _rig.Manager.ConversationCompleted += completed.Add;
+        }
+
+        [UnityTest]
+        public IEnumerator SkipStory_GoesThroughWholeSequence_EvenUnread()
+        {
+            var completed = new List<string>();
+            BuildSequence(completed);
+            _rig.Player.PlaySequence(new[] { "A", "B", "C" });
+            yield return null;
+            _playback.SkipStory();
+            Assert.IsTrue(_playback.IsSkippingStory);
+            for (int i = 0; i < 60 && _playback.IsSkippingStory; i++) yield return null;
+
+            Assert.IsFalse(_playback.IsSkippingStory);
+            CollectionAssert.AreEqual(new[] { "A", "B", "C" }, completed);
+            Assert.IsTrue(_playback.StopOnUnread, "玩家的设置不应被改动");
+            Assert.AreEqual(1f, VnPlaybackRate.Playback);
+            Assert.IsFalse(_rig.Audio.Calls.Any(c => c.StartsWith("play ")), "途中不放语音");
+
+            yield return new WaitForSeconds(0.6f);
+            _rig.Player.Play("A");
+            yield return null;
+            yield return null;
+            Assert.IsFalse(_playback.IsSkippingStory, "下次开播不应自己接着跳");
+        }
+
+        [UnityTest]
+        public IEnumerator SkipStory_PassesConversationFences_OfTheSequence()
+        {
+            var completed = new List<string>();
+            BuildSequence(completed);
+            foreach (var c in DialogueManager.masterDatabase.conversations.Where(c => c.id < 4))
+                c.dialogueEntries[3].outgoingLinks.Add(new Link(c.id, 3, 4, 1));
+            _rig.Player.PlaySequence(new[] { "A", "B" }, stopAtConversationBoundary: true);
+            yield return new WaitForSeconds(0.6f);
+            _playback.SkipStory();
+            yield return new WaitForSeconds(1.6f);   // 每段撞上边界都要淡出半秒
+            CollectionAssert.AreEqual(new[] { "A", "B" }, completed);
+            Assert.IsFalse(_playback.IsSkippingStory);
+            Assert.IsFalse(VnTestRig.IsActive);
+        }
+
+        [UnityTest]
+        public IEnumerator SkipStory_StopsAtChoice_AndDoesNotGoOnByItself()
+        {
+            Build();
+            _playback.StopOnUnread = true;
+            _rig.Player.Play("A");
+            yield return null;
+            _playback.SkipStory();
+            for (int i = 0; i < 60 && _playback.IsSkippingStory; i++) yield return null;
+            Assert.AreEqual(LineCount, CurrentLine);
+            Assert.IsTrue(_playback.IsResponseMenuOpen);
+
+            _rig.Choose(1);
+            yield return null;
+            Assert.IsFalse(_playback.IsResponseMenuOpen);
+            Assert.IsTrue(VnTestRig.IsActive);
+            int recorded = _rig.Manager.Backlog.Entries.Count;
+            for (int i = 0; i < 5; i++) yield return null;
+            Assert.AreEqual(recorded, _rig.Manager.Backlog.Entries.Count);
+            Assert.IsFalse(_playback.IsSkippingStory);
+        }
+
+        [UnityTest]
+        public IEnumerator SkipStory_CanBeStoppedMidway([Values] EStopBy by)
+        {
+            var completed = new List<string>();
+            BuildSequence(completed);
+            _rig.UseScreenMask(2f);
+            _rig.Player.PlaySequence(new[] { "A", "B", "C" });
+            yield return null;
+            _playback.SkipStory();
+            yield return null;
+            yield return null;
+            StopBy(by);
+            Assert.IsFalse(_playback.IsSkippingStory);
+            Assert.AreEqual(1f, VnPlaybackRate.Playback);
+            int recorded = _rig.Manager.Backlog.Entries.Count;
+            for (int i = 0; i < 5; i++) yield return null;
+            Assert.AreEqual(recorded, _rig.Manager.Backlog.Entries.Count, "停下后不再自己往下走");
+        }
+
+        [UnityTest]
+        public IEnumerator SkipStory_GoesOn_WhenHostStartsTheNextInTheCallback()
+        {
+            var completed = new List<string>();
+            BuildSequence(completed);
+            _rig.Manager.StartVnStory("A", () => _rig.Manager.StartVnStory("B"));
+            yield return null;
+            _playback.SkipStory();
+            for (int i = 0; i < 40 && _playback.IsSkippingStory; i++) yield return null;
+            CollectionAssert.AreEqual(new[] { "A", "B" }, completed);
         }
 
         [UnityTest]
