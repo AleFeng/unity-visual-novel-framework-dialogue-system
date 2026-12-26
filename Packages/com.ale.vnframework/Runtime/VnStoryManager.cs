@@ -3799,6 +3799,18 @@ namespace Ale.VnFramework
         }
 
         /// <summary>
+        /// 换上新的围栏并返回原来的，供开播失败时还原。
+        /// </summary>
+        internal string[] SwapConversationFence(IList<string> conversationNames)
+        {
+            FinishStop();   // 同 SetConversationFence：先收完，否则记下的是一道即将被撤掉的旧围栏
+            var previous = new string[_conversationFence.Count];
+            _conversationFence.CopyTo(previous);
+            SetConversationFence(conversationNames);
+            return previous;
+        }
+
+        /// <summary>
         /// 撤销会话围栏，恢复「跟着跨会话链接一路播下去」的默认行为。
         /// </summary>
         public void ClearConversationFence()

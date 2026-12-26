@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
+using PixelCrushers.DialogueSystem;
 using UnityEngine;
 using UnityEngine.TestTools;
 
@@ -82,6 +83,49 @@ namespace Ale.VnFramework.Tests
             Assert.AreEqual("B", VnTestRig.Playing);
             yield return NextSegment();
             Assert.AreEqual(1, _finished);
+        }
+
+        public enum ERequest { Play, FencedSequence, LongSequence }
+
+        // Dialogue System 默认不打断进行中的对话，所以甲在播时乙必定播不起来
+        [UnityTest]
+        public IEnumerator FailedRequestFromAnotherPlayer_LeavesTheRunningStoryAlone([Values] ERequest request)
+        {
+            _rig.Dispose();
+            var a = VnTestRig.Conversation(1, "A", VnTestRig.Line(), VnTestRig.Line());
+            a.dialogueEntries[2].outgoingLinks.Add(new Link(1, 2, 2, 1));
+            _rig = new VnTestRig(a, VnTestRig.Conversation(2, "B", VnTestRig.Line()), VnTestRig.Conversation(3, "C", VnTestRig.Line()));
+            _rig.Player.PlaySequence(new[] { "A" }, () => _finished++, stopAtConversationBoundary: true);
+            yield return new WaitForSeconds(0.6f);
+
+            var other = new GameObject("OtherPlayer").AddComponent<VnStoryPlayer>();
+            other.transform.SetParent(_rig.Player.transform);
+            LogAssert.Expect(LogType.Warning, new Regex("'C' 没有播起来"));
+            if (request == ERequest.Play) other.Play("C");
+            else if (request == ERequest.FencedSequence) other.PlaySequence(new[] { "C" }, stopAtConversationBoundary: true);
+            else other.PlaySequence(new[] { "C", "B" });
+            Assert.IsFalse(other.IsPlaying);
+
+            yield return new WaitForSeconds(0.6f);
+            Assert.AreEqual("A", VnTestRig.Playing);
+            Assert.AreEqual(1f, _rig.UiGroup.alpha, 0.001f, "正在播的剧情不该被收掉");
+            _rig.Continue();
+            yield return null;
+            Assert.AreEqual("A", VnTestRig.Playing, "A 自己的第二句应照常播");
+            _rig.Continue();
+            yield return new WaitForSeconds(0.6f);
+            Assert.IsNull(VnTestRig.Playing, "应停在 A 的边界");
+            Assert.AreEqual(2, _rig.Manager.Backlog.Entries.Count, "A 的两句都播，B 的首句不播");
+            Assert.AreEqual(1, _finished);
+        }
+
+        [UnityTest]
+        public IEnumerator FailedStart_LeavesNoFence()
+        {
+            LogAssert.Expect(LogType.Warning, new Regex("'没有这段' 没有播起来"));
+            _rig.Player.PlaySequence(new[] { "没有这段" }, stopAtConversationBoundary: true);
+            Assert.IsFalse(_rig.Manager.HasConversationFence);
+            yield return null;
         }
 
         [UnityTest]

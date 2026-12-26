@@ -124,18 +124,17 @@ namespace Ale.VnFramework
         {
             // 正夹在连播的两段之间时先中止那一队，否则排在后面的那一段会在一帧后把这次请求顶掉
             if (!PrepareToPlay(conversationNamePlay)) return;
-            // 也撤掉上一次可能留下的会话围栏——Play 的语义就是「跟着链接一路播下去」。
-            if (VnStoryManager.Instance) VnStoryManager.Instance.ClearConversationFence();
-
-            PlayInternal(conversationNamePlay, onFinished, autoStopOnFinished, skipStartEntryConditions);
+            // Play 的语义是「跟着链接一路播下去」，所以不架围栏
+            PlayInternal(conversationNamePlay, onFinished, autoStopOnFinished, skipStartEntryConditions, false);
         }
 
         /// <summary>
         /// 开始 剧情演出。<b>不触碰连播队列</b>——连播的每一段都经由这里，
         /// 公开的 <see cref="Play(string, Action, bool, bool)"/> 则会先中止在排的队。
         /// </summary>
+        /// <param name="stopAtBoundary">是否给这一段架会话围栏，流出它就停。</param>
         private void PlayInternal(string conversationNamePlay, Action onFinished, bool autoStopOnFinished,
-            bool skipStartEntryConditions)
+            bool skipStartEntryConditions, bool stopAtBoundary)
         {
             if (VnStoryManager.Instance == false)
             {
@@ -155,11 +154,18 @@ namespace Ale.VnFramework
             // 订阅 结束事件，用于驱动 IsPlaying 与 OnPlayEnded
             Subscribe();
 
+            // 围栏要赶在开播之前架好：首行就在开播的调用里处理。
+            // 一次只圈当前这一段：连播的段与段之间由本组件显式推进，把整个列表都圈进去反而会让
+            // 段间的跨会话链接无缝流过去、再被队列重播一次。
+            var previousFence = VnStoryManager.Instance.SwapConversationFence(stopAtBoundary ? new[] { conversationNamePlay } : null);
+
             // 开始剧情对话。没播起来时原因已由管理器打过警告，IsPlaying 保持 false，之后仍可再播
             if (!VnStoryManager.Instance.StartVnStory(conversationNamePlay, onFinished, autoStopOnFinished,
                     skipStartEntryConditions))
             {
                 Unsubscribe();
+                // 多半是别处的剧情还在播：围栏是它的，还给它
+                VnStoryManager.Instance.SetConversationFence(DialogueManager.IsConversationActive ? previousFence : null);
                 return;
             }
 
@@ -290,8 +296,7 @@ namespace Ale.VnFramework
             {
                 string only = _sequence[0];
                 _sequence.Clear();
-                ApplyConversationFence(only);
-                PlayInternal(only, onFinished, autoStopOnFinished, skipStartEntryConditions);
+                PlayInternal(only, onFinished, autoStopOnFinished, skipStartEntryConditions, stopAtConversationBoundary);
                 if (!IsPlaying)
                 {
                     ClearSequence();
@@ -316,13 +321,9 @@ namespace Ale.VnFramework
         {
             bool isLast = _sequenceIndex >= _sequence.Count - 1;
 
-            // 围栏一次只圈当前这一段：段与段之间由本组件显式推进，
-            // 把整个列表都圈进去反而会让段间的跨会话链接无缝流过去、再被队列重播一次。
-            ApplyConversationFence(_sequence[_sequenceIndex]);
-
             // 走 PlayInternal 而不是 Play：后者会把队列当成「上一队」清掉。
             PlayInternal(_sequence[_sequenceIndex], OnSequenceSegmentFinished,
-                isLast && _sequenceAutoStopOnFinished, _sequenceSkipStartEntryConditions);
+                isLast && _sequenceAutoStopOnFinished, _sequenceSkipStartEntryConditions, _sequenceStopAtBoundary);
 
             if (IsPlaying) return;
 
@@ -330,8 +331,9 @@ namespace Ale.VnFramework
             // 不清队列的话它永远等不到完成回调，IsPlayingSequence 会一直是 true。
             bool autoStop = _sequenceAutoStopOnFinished;
             ClearSequence();
-            // 中间那几段是按「不收场」播的，上一段的画面还留在场上，要在这里收掉
-            if (autoStop && VnStoryManager.Instance) VnStoryManager.Instance.StopVnStory(false);
+            // 中间那几段是按「不收场」播的，上一段的画面还留在场上，要在这里收掉。
+            // 有对话在进行的话那是别处启动的，场上的画面是它的，不能动
+            if (autoStop && VnStoryManager.Instance && !DialogueManager.IsConversationActive) VnStoryManager.Instance.StopVnStory(false);
             InvokeSequenceFinished();
         }
 
@@ -386,18 +388,6 @@ namespace Ale.VnFramework
             Action onFinished = _sequenceOnFinished;
             _sequenceOnFinished = null;
             onFinished?.Invoke();
-        }
-
-        /// <summary>
-        /// 按 <see cref="_sequenceStopAtBoundary"/> 给管理器架好（或撤掉）本段的会话围栏。
-        /// </summary>
-        private void ApplyConversationFence(string conversationName)
-        {
-            if (VnStoryManager.Instance == false) return;
-            if (_sequenceStopAtBoundary)
-                VnStoryManager.Instance.SetConversationFence(new[] { conversationName });
-            else
-                VnStoryManager.Instance.ClearConversationFence();
         }
 
         /// <summary>
