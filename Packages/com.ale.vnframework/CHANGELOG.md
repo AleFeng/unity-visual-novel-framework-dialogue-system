@@ -9,12 +9,14 @@
 > `PixelCrushers.DialogueSystem.VnStoryFramework` → `Ale.VnFramework`。脚本 `.meta` 的 GUID 全部保留，
 > 既有场景与预制体的组件引用不受影响。**升级前请先读下方「⚠ 前置条件」。**
 
-## [Unreleased]
+## [1.9.0] - 2026-12-26
+
+修掉一批会让剧情卡死、丢已读、漏资源的问题，已读记录换了存档格式。升级前先看下面的「破坏性变更」。
 
 **剧情演出可以全局暂停。** 原先只能靠 `Time.timeScale = 0` 停住随时间缩放的补间：Dialogue System 按真实时间走，
 打字机与字幕计时照跑；黑幕转场不随时间缩放，暂停中照样走完、转场回调照样触发；语音照放。
 
-⚠️ 需要 `com.ale.toolkit` 带 `ToolkitTweenHandle.Pause()` / `Resume()` / `SetSpeed()` 的版本（toolkit 更新日志 `[Unreleased]`），旧版编译不过。
+⚠️ **最低 `com.ale.toolkit` 版本提至 2.9.0**（用到 `ToolkitTweenHandle.Pause()` / `Resume()` / `SetSpeed()`），旧版编译不过。
 
 ### 破坏性变更
 
@@ -54,7 +56,7 @@
   去掉指向宿主本地化表的字体切换。README 补上导入前要备齐的东西。
 - 样例的两个特效改为自制粒子，**移除 Cartoon FX Remaster 的全部文件**：Asset Store 的素材不能在公开仓库里再分发。
   预制体的路径与 GUID 不变。
-- 写明的 `com.ale.toolkit` 最低版本由 1.7.10 更正为 **2.8.0 之后的版本**：1.7.10 起就编译不过了
+- 写明的 `com.ale.toolkit` 最低版本由 1.7.10 更正为 **2.9.0**：1.7.10 早就编译不过了
   （`ISaveableRuntime` 从 2.0.0 才有，本版又用到 `ToolkitTweenHandle.Pause` / `SetSpeed`）。
 - 使用手册：更正失效的场景路径、字段名与测试入口，补上「富文本图标的导入」与「头像预制体」，写明角色 / 特效字段的延迟。
 - `VnStoryPlayer.OnPlayEnded` 推迟到结束后的下一帧触发，可以在里面直接播下一段。

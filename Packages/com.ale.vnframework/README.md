@@ -391,7 +391,7 @@ Dialogue System 的参数类型只有 Bool / Double / String / 数据库实体�
 - **参数不能超过 8 个**，超了会被跳过并告警。Dialogue System 的 Lua 绑定要求实参个数与 C# 方法
   签名严格一致（不支持变参与默认值），只能按元数逐个准备方法。
 - 因此**别手改剧本里的实参个数**，会抛 `TargetParameterCountException`；增删参数请用向导重新生成。
-- 需要 `com.ale.toolkit` ≥ 1.4.0（本包本就要求 2.8.0 之后的版本，正常都满足）。toolkit 若被降级到没有
+- 需要 `com.ale.toolkit` ≥ 1.4.0（本包本就要求 ≥ 2.9.0，正常都满足）。toolkit 若被降级到没有
   条件系统的版本，本功能连同它的两个程序集一起**静默消失**，不会让工程编译失败。
 
 ---

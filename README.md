@@ -102,9 +102,9 @@ Dialogue System 把「说什么、跳到哪」解决得很好，但「这句话�
 - `Unity 2022.3` 或更新版本（`package.json` 声明的最低版本；本仓库基于 `Unity 6000.3` 开发与维护）。
 - **Pixel Crushers Dialogue System**（Asset Store 付费资产，必需）——并且**必须先为它补上 Assembly
   Definitions**，见下节。
-- 通用底层 [`com.ale.toolkit`](https://github.com/AleFeng/unity-ale-toolkit) **2.8.0 之后的版本** 与动画系统
+- 通用底层 [`com.ale.toolkit`](https://github.com/AleFeng/unity-ale-toolkit) **≥ 2.9.0** 与动画系统
   [`com.ale.animsimulatorsystem`](https://github.com/AleFeng/unity-ale-anim-simulator) **≥ 2.6.0**，均需**先装**。
-  - toolkit 2.8.0 及更早没有 `ToolkitTweenHandle.Pause` / `SetSpeed`，本插件会编译不过。
+  - toolkit 2.9.0 之前没有 `ToolkitTweenHandle.Pause` / `SetSpeed`，本插件会编译不过。
 - TextMeshPro / Unity Localization / Addressables 通过编译宏**可选**启用（见[可选宏开关](#-可选宏开关)）。
 
 ## 📦 安装
@@ -128,7 +128,7 @@ Pixel Crushers 官方提供了 asmdef 方案（见其 `Dialogue System/Scripts/_
 
 ### 使用 UPM（推荐）
 
-> ⚠️ **本插件依赖 [`com.ale.toolkit`](https://github.com/AleFeng/unity-ale-toolkit) 2.8.0 之后的版本与
+> ⚠️ **本插件依赖 [`com.ale.toolkit`](https://github.com/AleFeng/unity-ale-toolkit) ≥ 2.9.0 与
 > [`com.ale.animsimulatorsystem`](https://github.com/AleFeng/unity-ale-anim-simulator) ≥ 2.6.0，必须先装它们、
 > 再装本插件。** Unity Package Manager 不支持在 `package.json` 的 `dependencies` 里写 git URL，
 > 无法自动拉取，故**顺序不能颠倒**：`com.ale.toolkit` → `com.ale.animsimulatorsystem` → 本插件。
