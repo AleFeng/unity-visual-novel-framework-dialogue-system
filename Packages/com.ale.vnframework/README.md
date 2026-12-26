@@ -398,12 +398,12 @@ Dialogue System 的参数类型只有 Bool / Double / String / 数据库实体�
 
 ## 播放控制
 
-文字冒险游戏右下角那排按钮：**自动播放、播放速度、快进、新对话停止、隐藏 UI**。
+文字冒险游戏右下角那排按钮：**自动播放、播放速度、快进、新对话停止、隐藏 UI、对话历史**。
 核心是 `VnPlaybackController`，与 `VnStoryManager` 挂在同一个物体上；按钮用 `VnPlaybackButton`。
 
 样例里已经接好了（`DialogueUI_Main` 预制体右下角），导入 Sample 进 Play 即可直接用。
 
-### 五个功能
+### 六个功能
 
 | 功能 | 默认 | 行为 |
 | --- | --- | --- |
@@ -412,6 +412,7 @@ Dialogue System 的参数类型只有 Bool / Double / String / 数据库实体�
 | 快进 | — | **长按**进入、松开退出。倍率**分两条**、各自可配：打字机默认 **30x**，补间 / 延时 / 角色 Animator / 粒子 / 语音默认 **10x**。 |
 | 新对话停止 | **开** | 快进中遇到**从未出现过**的对话节点时中止快进。 |
 | 隐藏 UI | — | 点一下藏起全部界面，再点屏幕任意位置恢复。 |
+| 对话历史 | — | 打开历史面板回看台词、重听语音，剧情暂停在原处；关闭后接着播。见[对话历史](#对话历史)。 |
 
 ### 三条必须知道的语义
 
@@ -477,6 +478,17 @@ foreach (VnBacklogEntry e in VnStoryManager.Instance.Backlog.Entries)
 - 没有台词的行（只换背景之类）与被会话围栏拦下的行不记。
 - 最多保留的句数在 `VnStoryManager` 的「对话历史」里配，默认 200，满了丢最旧的。
 - 连播与前后几段剧情之间保留；`LoadSaveData` / `ResetAll` / `AbortVnStory` 时清空。**不写进存档**，读档后历史为空。
+
+**面板**用 `VnBacklogPanel`，样例的 `DialogueUI_Main` 里已经接好，照着搭即可：
+
+- 根物体挂 `VnBacklogPanel`，默认不激活。它会带上自己的 Canvas 与 GraphicRaycaster：打开期间剧情是[全局暂停](#全局暂停)的，
+  对话画布收不到点击，面板要靠自己的投射器。放在对话画布里面，才会跟着它一起淡入淡出。
+- 里面放一个滚动列表，内容物体挂 `VerticalLayoutGroup` 与 `ContentSizeFitter`，再放一个条目模板挂 `VnBacklogItem`
+  （说话人、台词、“玩家所选”标记、重听按钮，除台词外都可以不配）。
+- 打开方式：`VnPlaybackButton` 用途选 `Backlog` 并指定面板，或自己调 `Open()` / `Close()` / `Toggle()`。本包不绑按键，
+  滚轮上滑、Esc 关闭这类由宿主接。
+- 剧情在打开前已被宿主暂停时，关闭面板不会替宿主恢复。`AbortVnStory` 时面板自动关闭。
+- 重听的恰好是当前这一句时，它原本停着的语音会一起停掉，关闭后不再续播。
 
 ### 存档接口
 
@@ -623,6 +635,8 @@ com.ale.vnframework/
 │   │   ├── VnReadHistory.cs     已读记录：SimStatus 读写、惰性水合、会话标题校验
 │   │   ├── VnReadHistoryCodec.cs 2bit/节点 位图 ⇄ Base64（纯函数，无 Unity 依赖）
 │   │   ├── VnBacklog.cs         对话历史：逐句记录说话人、台词、语音与所选选项
+│   │   ├── VnBacklogPanel.cs    对话历史面板：回看、重听，打开期间暂停剧情
+│   │   ├── VnBacklogItem.cs     面板里的一条
 │   │   ├── VnPlaybackSaveData.cs 存档 DTO
 │   │   ├── VnPlaybackButton.cs  按钮视图：开/关图切换、快进长按
 │   │   └── VnUiHider.cs         隐藏UI + 运行时自建的全屏点击捕获器（独立画布；对话画布被挂进别的画布时建在它旁边）
@@ -1039,7 +1053,9 @@ protected virtual void OnConversationChoiceSelected(Subtitle subtitle); // 分�
 | `int Capacity { get; set; }` | 最多保留多少句，至少 1。改小时当场裁掉多出来的。 |
 | `void Add(VnBacklogEntry entry)` / `void Clear()` | 追加（宿主可插入自己的条目）与清空。 |
 | `VnBacklogEntry` | `ConversationId`、`EntryId`、`Speaker`、`Text`、`IsChoice`（玩家在选项菜单里选中的那句）、`Voices`（没有时为空列表）。 |
-| `FVnBacklogVoice` | `Key`、`Volume`、`Pitch`，可直接交给 `VnStoryAudio.Play(EVnAudioCategory.Voice, …)` 重听。 |
+| `FVnBacklogVoice` | `Key`、`Volume`、`Pitch`、`Delay`，可直接交给 `VnStoryAudio.Play(EVnAudioCategory.Voice, …)` 重听。 |
+| `VnBacklogPanel` | `void Open()`、`void Close()`、`void Toggle()`、`bool IsOpen { get; }`、`void PlayVoices(VnBacklogEntry entry)`。 |
+| `VnBacklogItem` | 条目组件，`void Bind(VnBacklogPanel panel, VnBacklogEntry entry)`。 |
 
 ### `VnPlaybackButton` / `VnUiHider`
 

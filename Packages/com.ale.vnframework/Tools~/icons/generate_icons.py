@@ -154,6 +154,36 @@ def shape_speed(n):
     return m
 
 
+def shape_log():
+    """对话历史：三行「圆点 + 横条」的列表。"""
+    m = new_mask()
+    d = ImageDraw.Draw(m)
+    for y in (156, 256, 356):
+        d.ellipse([92, y - 24, 140, y + 24], fill=255)
+        d.rounded_rectangle([176, y - 18, 420, y + 18], radius=18, fill=255)
+    return m
+
+
+def shape_voice():
+    """重听语音：喇叭加两道声波。"""
+    m = new_mask()
+    d = ImageDraw.Draw(m)
+    d.rectangle([100, 204, 164, 308], fill=255)
+    d.polygon([(150, 204), (256, 116), (256, 396), (150, 308)], fill=255)
+    for r in (76, 146):
+        d.arc([270 - r, C - r, 270 + r, C + r], -48, 48, fill=255, width=26)
+    return m
+
+
+def shape_close():
+    """关闭：叉。"""
+    m = new_mask()
+    d = ImageDraw.Draw(m)
+    d.line([(140, 140), (372, 372)], fill=255, width=40)
+    d.line([(140, 372), (372, 140)], fill=255, width=40)
+    return m
+
+
 # ---------------------------------------------------------------- 主流程
 
 ICONS = [
@@ -164,6 +194,13 @@ ICONS = [
     ("T_VnCtrl_Speed1", lambda: shape_speed(1)),
     ("T_VnCtrl_Speed2", lambda: shape_speed(2)),
     ("T_VnCtrl_Speed3", lambda: shape_speed(3)),
+    ("T_VnCtrl_Log", shape_log),
+]
+
+# 只有一种状态的图标：不出开 / 关两态，也不加外发光
+SINGLE_ICONS = [
+    ("T_VnCtrl_Voice", shape_voice),
+    ("T_VnCtrl_Close", shape_close),
 ]
 
 
@@ -177,6 +214,8 @@ def main():
         mask = build()
         written.append(save(mask, name + "_Off", glow=False))
         written.append(save(mask, name + "_On", glow=True))
+    for name, build in SINGLE_ICONS:
+        written.append(save(build(), name, glow=False))
 
     for p in written:
         print("%7d  %s" % (os.path.getsize(p), os.path.relpath(p, REPO).replace("\\", "/")))

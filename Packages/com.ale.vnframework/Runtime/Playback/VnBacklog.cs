@@ -12,12 +12,15 @@ namespace Ale.VnFramework
         public readonly float Volume;
         /// <summary>音调。</summary>
         public readonly float Pitch;
+        /// <summary>剧本给它配的延迟（秒）。没配时为 0。</summary>
+        public readonly float Delay;
 
-        public FVnBacklogVoice(string key, float volume, float pitch)
+        public FVnBacklogVoice(string key, float volume, float pitch, float delay = 0f)
         {
             Key = key;
             Volume = volume;
             Pitch = pitch;
+            Delay = Math.Max(0f, delay);
         }
     }
 

@@ -1,0 +1,134 @@
+using System.Collections;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+
+namespace Ale.VnFramework.Tests
+{
+    /// <summary>对话历史面板：暂停与恢复剧情、内容刷新、语音重听、整局作废时关闭。</summary>
+    public class VnBacklogPanelTests
+    {
+        private VnTestRig _rig;
+        private VnBacklogPanel _panel;
+        private RectTransform _content;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _rig = new VnTestRig(VnTestRig.Conversation(1, "A",
+                VnTestRig.Line("AudioVoice1", "v1|0.5|1.2|0.05", "AudioVoice2", "v2|1|1|0.2"), VnTestRig.Line(), VnTestRig.Line()));
+
+            var root = new GameObject("Panel", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
+            root.SetActive(false);
+            root.transform.SetParent(_rig.Manager.transform, false);
+            var scroll = Child("Scroll", root.transform).gameObject.AddComponent<ScrollRect>();
+            _content = Child("Content", scroll.transform);
+            scroll.content = _content;
+            var item = Child("Item", _content);
+            item.gameObject.SetActive(false);
+            var voice = Child("Voice", item).gameObject.AddComponent<Button>();
+            var itemComponent = item.gameObject.AddComponent<VnBacklogItem>();
+            Assign(itemComponent, "voiceButton", voice);
+            _panel = root.AddComponent<VnBacklogPanel>();
+            Assign(_panel, "scrollRect", scroll);
+            Assign(_panel, "itemTemplate", itemComponent);
+        }
+
+        [TearDown]
+        public void TearDown() => _rig.Dispose();
+
+        private static RectTransform Child(string name, Transform parent)
+        {
+            var child = new GameObject(name, typeof(RectTransform));
+            child.transform.SetParent(parent, false);
+            return (RectTransform)child.transform;
+        }
+
+        private static void Assign(Object target, string field, Object value)
+        {
+            var info = target.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(info, $"{target.GetType().Name}.{field} 不存在，改名后要同步本测试");
+            info.SetValue(target, value);
+        }
+
+        private int ShownItems
+        {
+            get
+            {
+                int count = 0;
+                foreach (Transform child in _content) if (child.gameObject.activeSelf) count++;
+                return count;
+            }
+        }
+
+        private Button VoiceButton(int item) => _content.GetChild(item + 1).GetComponentInChildren<Button>(true);
+
+        [UnityTest]
+        public IEnumerator Open_PausesStoryAndListsLines_CloseResumes()
+        {
+            _rig.Player.Play("A");
+            yield return null;
+            _panel.Open();
+            Assert.IsTrue(_rig.Manager.IsPaused);
+            Assert.AreEqual(1, ShownItems);
+            _panel.Close();
+            Assert.IsFalse(_rig.Manager.IsPaused);
+
+            _rig.Continue();
+            yield return null;
+            _panel.Toggle();
+            Assert.AreEqual(2, ShownItems, "再次打开要带上新的一句，旧条目不重复");
+            _panel.Toggle();
+            Assert.IsFalse(_panel.IsOpen);
+        }
+
+        [UnityTest]
+        public IEnumerator PausedByHost_StaysPausedAfterClose()
+        {
+            _rig.Player.Play("A");
+            yield return null;
+            _rig.Manager.Pause();
+            _panel.Open();
+            _panel.Close();
+            Assert.IsTrue(_rig.Manager.IsPaused);
+        }
+
+        [UnityTest]
+        public IEnumerator Voice_ReplaysWithOriginalSettings_AndStopsOnClose()
+        {
+            _rig.Player.Play("A");
+            yield return null;
+            _rig.Continue();
+            yield return null;
+            _panel.Open();
+            Assert.IsTrue(VoiceButton(0).gameObject.activeSelf);
+            Assert.IsFalse(VoiceButton(1).gameObject.activeSelf, "没有语音的条目不显示按钮");
+
+            _rig.Audio.Calls.Clear();
+            VoiceButton(0).onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "play v1" }, _rig.Audio.Calls, "最早的一条立刻放，后一条按剧本的间隔");
+            Assert.AreEqual(1.2f, _rig.Audio.Pitch["v1"]);
+            yield return new WaitForSecondsRealtime(0.3f);
+            CollectionAssert.AreEqual(new[] { "play v1", "play v2" }, _rig.Audio.Calls);
+
+            _rig.Audio.Calls.Clear();
+            _panel.Close();
+            CollectionAssert.AreEquivalent(new[] { "stop v1", "stop v2" }, _rig.Audio.Calls);
+        }
+
+        [UnityTest]
+        public IEnumerator Abort_ClosesPanel_AndNextStoryIsNotPaused()
+        {
+            _rig.Player.Play("A");
+            yield return null;
+            _panel.Open();
+            _rig.Manager.AbortVnStory();
+            yield return null;
+            yield return null;
+            Assert.IsFalse(_panel.IsOpen);
+            Assert.IsFalse(_rig.Manager.IsPaused);
+        }
+    }
+}

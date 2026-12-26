@@ -17,6 +17,8 @@ namespace Ale.VnFramework
         StopOnUnread,
         /// <summary>隐藏 UI。点一下即隐藏，再点屏幕任意处恢复。</summary>
         HideUi,
+        /// <summary>打开对话历史面板。</summary>
+        Backlog,
     }
 
     /// <summary>
@@ -56,6 +58,10 @@ namespace Ale.VnFramework
         [Header("隐藏UI专用")]
         [Tooltip("负责隐藏的组件。留空则运行时自动在 VnStoryManager 上找。")]
         [SerializeField] private VnUiHider uiHider;
+
+        [Header("对话历史专用")]
+        [Tooltip("要打开的对话历史面板。仅 kind = Backlog 时使用。")]
+        [SerializeField] private VnBacklogPanel backlogPanel;
 
         private VnPlaybackController _controller; // Inspector 没挂时运行时在 VnStoryManager 上找
         private VnPlaybackController _boundController; // 当前订阅到的那一个，用于识别「换了控制器」
@@ -182,6 +188,10 @@ namespace Ale.VnFramework
                     if (hider) hider.Hide();
                     else Debug.LogWarning("剧情演出 >> 隐藏UI 按钮没有找到 VnUiHider 组件，请把它挂到 VnStoryManager 上。");
                     break;
+                case EVnPlaybackButtonKind.Backlog:
+                    if (backlogPanel) backlogPanel.Open();
+                    else Debug.LogWarning("剧情演出 >> 对话历史按钮没有指定 Backlog Panel。", this);
+                    break;
             }
             Refresh();
         }
@@ -235,6 +245,7 @@ namespace Ale.VnFramework
                     break;
 
                 case EVnPlaybackButtonKind.HideUi:
+                case EVnPlaybackButtonKind.Backlog:
                     Apply(false);   // 瞬时动作，没有持续状态
                     break;
             }

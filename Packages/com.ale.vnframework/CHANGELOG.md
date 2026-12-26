@@ -15,6 +15,8 @@
 
 - **对话历史**：`VnStoryManager.Backlog` 逐句记下玩家看过的台词，含说话人、富文本台词、是否为玩家所选与本行语音。
   条数上限在 Inspector 配（默认 200）。连播与前后几段剧情之间保留，读档、开新游戏与 `AbortVnStory` 时清空，不写进存档。
+- **对话历史面板** `VnBacklogPanel` / `VnBacklogItem`：滚动回看、重听语音，打开期间剧情整体暂停，关闭后从原处接着播。
+  `EVnPlaybackButtonKind` 新增 `Backlog`（加在末尾，已有预制体不受影响）。样例的对话界面加了面板、按钮与图标。
 
 ## [1.9.0] - 2026-12-26
 

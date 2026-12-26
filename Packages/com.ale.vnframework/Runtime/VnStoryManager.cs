@@ -162,8 +162,8 @@ namespace Ale.VnFramework
             foreach (var fieldTitle in audioVoiceFieldTitle)
             {
                 if (!TryParseAudioParam(Field.LookupValue(subtitle.dialogueEntry.fields, fieldTitle),
-                        out var key, out var volume, out var pitch, out _)) continue;
-                (voices ?? (voices = new List<FVnBacklogVoice>())).Add(new FVnBacklogVoice(key, volume, pitch));
+                        out var key, out var volume, out var pitch, out var delay)) continue;
+                (voices ?? (voices = new List<FVnBacklogVoice>())).Add(new FVnBacklogVoice(key, volume, pitch, delay));
             }
 
             Backlog.Add(new VnBacklogEntry(subtitle.dialogueEntry.conversationID, subtitle.dialogueEntry.id,

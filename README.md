@@ -20,7 +20,7 @@ Ale VN Framework 是一款面向 `Unity` 的**视觉小说（Visual Novel / Galg
 建立在 [Pixel Crushers Dialogue System](https://assetstore.unity.com/packages/tools/behavior-ai/dialogue-system-for-unity-11672) 之上。
 Dialogue System 负责**对话数据、分支逻辑与 Lua 环境**，本插件补齐它没有覆盖的**演出层**——
 背景 / 角色 / 特效 / 头像的切换与补间、消息提示、富文本符号、多语言条目、
-以及玩家侧的播放控制（自动播放 / 倍速 / 快进 / 隐藏 UI）。
+以及玩家侧的播放控制（自动播放 / 倍速 / 快进 / 隐藏 UI / 对话历史）。
 
 演出**不写代码**：在 Dialogue System 对话节点的**字段条目（Fields）**里填参数即可驱动，
 策划在 Dialogue 编辑器窗口内就能完成整段剧情的配置。
