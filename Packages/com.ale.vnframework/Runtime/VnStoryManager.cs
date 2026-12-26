@@ -185,6 +185,14 @@ namespace Ale.VnFramework
         #endregion
 
         #region 存档接口
+        [Header("存档")]
+        [Tooltip("要随剧情存档的变量：剧情库里的变量名，或以 * 结尾的前缀（如 选项_*）。支持整数与是 / 否两种变量。\n" +
+                 "读档时写回，存档里没有的与开新游戏时还原成剧情库里的初始值。留空则不管变量，由宿主自己存。")]
+        [SerializeField] private string[] savedVariables = Array.Empty<string>();
+        [Tooltip("自动播放、倍速等播放设置是否随剧情存档走。\n" +
+                 "关掉后存档、读档、开新游戏都不碰播放设置，由宿主用 Playback.GetSettings / ApplySettings 另存（如放进全局设置）。")]
+        [SerializeField] private bool savePlaybackSettings = true;
+
         /// <summary>
         /// 对话 UI 所在的画布。<see cref="VnUiHider"/> 靠它实现「隐藏所有 UI」。
         /// <para>⚠️ 只读暴露：Dialogue System 要求这块画布的 GameObject 保持激活，不要去 <c>SetActive(false)</c>。</para>
@@ -200,14 +208,15 @@ namespace Ale.VnFramework
         /// 继续玩不会改变已取出的这份快照。
         ///
         /// <para><b>本包只提供 Get / Set，不实现 Load / Save</b>——落盘归宿主的存档系统。</para>
-        /// <para>覆写点：宿主子类在 base 的结果上补充自己的数据（典型是
-        /// <see cref="VnStorySaveData.choices"/>——采集哪些变量算「剧情选择」由宿主的剧本约定决定）。</para>
+        /// <para>覆写点：宿主子类在 base 的结果上补充自己的数据。剧情选择变量不必自己采集，
+        /// 在 Inspector 的「存档」里填上变量名或前缀即可，见 <see cref="VnStorySaveData.choices"/>。</para>
         /// </summary>
         public virtual VnStorySaveData GetSaveData() => new VnStorySaveData
         {
             version = 1,
-            settings = Playback ? Playback.GetSettings() : null,
+            settings = savePlaybackSettings && Playback ? Playback.GetSettings() : null,
             readHistory = ReadHistory.Encode(),
+            choices = CollectSavedVariables(),
         };
 
         /// <summary>
@@ -219,7 +228,7 @@ namespace Ale.VnFramework
         /// <b>1.6.1 起，纯视图刷新是个例外</b>：本方法会在写入设置后自动调一次
         /// <c>Playback.NotifyStateChanged()</c>，按钮图标不必再由调用方手动刷新。
         /// 该事件只被按钮用来换图，不会回流进任何玩法逻辑。</para>
-        /// <para>覆写点：宿主子类在 base 之后回填自己的数据（典型是分支选择变量）。</para>
+        /// <para>覆写点：宿主子类在 base 之后回填自己的数据。</para>
         /// </summary>
         public virtual void LoadSaveData(VnStorySaveData data)
         {
@@ -230,9 +239,11 @@ namespace Ale.VnFramework
             }
 
             Backlog.Clear();
+            RestoreSavedVariables(data.choices);
             if (Playback)
             {
-                Playback.ApplySettings(data.settings);
+                if (savePlaybackSettings) Playback.ApplySettings(data.settings);
+                Playback.ForceStopFastForward();
                 // 按钮只读设置项（自动播放 / 档位 / 快进 / 新对话停止），与后面的已读记录无关，
                 // 所以此刻通知取到的状态已经是完整的。
                 Playback.NotifyStateChanged();
@@ -256,13 +267,75 @@ namespace Ale.VnFramework
         {
             ReadHistory.ClearAll();
             Backlog.Clear();
+            RestoreSavedVariables(null);
             if (Playback)
             {
-                Playback.ResetToDefaults();
+                if (savePlaybackSettings) Playback.ResetToDefaults();
+                Playback.ForceStopFastForward();
                 // 与 LoadSaveData 同理：ResetToDefaults 自己按契约不发事件，由这里补一次视图刷新。
                 Playback.NotifyStateChanged();
             }
             SetPlaybackRate(1f, 1f);
+        }
+
+        // 取要存的变量。没有配置时返回 null，存档里不写这一项
+        private List<VnStoryChoiceData> CollectSavedVariables()
+        {
+            List<VnStoryChoiceData> result = null;
+            foreach (var variable in EnumerateSavedVariables())
+            {
+                var current = DialogueLua.GetVariable(variable.Name);
+                float value = variable.Type == FieldType.Boolean ? (current.asBool ? 1f : 0f) : current.asFloat;
+                int rounded = Mathf.RoundToInt(value);
+                if (!Mathf.Approximately(value, rounded))
+                    Debug.LogWarning($"剧情演出 >> 变量 '{variable.Name}' 的值 {value} 不是整数，存档里只能记 {rounded}。", this);
+                (result ?? (result = new List<VnStoryChoiceData>())).Add(
+                    new VnStoryChoiceData { variableName = variable.Name, value = rounded });
+            }
+            return result;
+        }
+
+        // 把要存的变量写回去；存档里没有的还原成剧情库里的初始值，不能留着上一局的
+        private void RestoreSavedVariables(List<VnStoryChoiceData> saved)
+        {
+            foreach (var variable in EnumerateSavedVariables())
+            {
+                var data = saved?.Find(d => d != null && d.variableName == variable.Name);
+                if (variable.Type == FieldType.Boolean)
+                    DialogueLua.SetVariable(variable.Name, data != null ? data.value != 0 : variable.InitialBoolValue);
+                else
+                    DialogueLua.SetVariable(variable.Name, data != null ? data.value : variable.InitialFloatValue);
+            }
+        }
+
+        // 剧情库里在名单上、类型也支持的变量
+        private IEnumerable<Variable> EnumerateSavedVariables()
+        {
+            if (savedVariables == null || savedVariables.Length == 0 || !DialogueManager.hasInstance) yield break;
+            // 取剧情库会顺带把它载入：载入时要把全部变量写成初始值，得赶在写回存档之前
+            var database = DialogueManager.masterDatabase;
+            if (database == null) yield break;
+
+            foreach (var variable in database.variables)
+            {
+                if (variable == null || !IsSavedVariable(variable.Name)) continue;
+                if (variable.Type == FieldType.Number || variable.Type == FieldType.Boolean) yield return variable;
+                else Debug.LogWarning($"剧情演出 >> 变量 '{variable.Name}' 是 {variable.Type} 类型，不能随剧情存档，只支持数字与是 / 否。", this);
+            }
+        }
+
+        private bool IsSavedVariable(string variableName)
+        {
+            if (string.IsNullOrEmpty(variableName)) return false;
+            foreach (var rule in savedVariables)
+            {
+                if (string.IsNullOrEmpty(rule)) continue;
+                bool isMatch = rule[rule.Length - 1] == '*'
+                    ? variableName.StartsWith(rule.Substring(0, rule.Length - 1), StringComparison.Ordinal)
+                    : variableName == rule;
+                if (isMatch) return true;
+            }
+            return false;
         }
         #endregion
 

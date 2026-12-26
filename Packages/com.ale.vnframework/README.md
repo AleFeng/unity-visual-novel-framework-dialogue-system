@@ -569,9 +569,18 @@ VnStoryManager.Instance.ResetAll();
 > 本类只实现非泛型的 `ISaveableRuntime`，不实现 `ISaveableRuntime<TState>`——后者是 `List<TState>` 形状、
 > 为集合型系统设计，而这里是「一个设置块 + 一份已读位图」的单体聚合。
 
-> **覆写点（1.6.0 起）**：三个方法均为 `virtual`。`VnStorySaveData.choices`
-> （分支选择：`List<VnStoryChoiceData>`，变量名 → 取值）由宿主子类在覆写里采集与回填——
-> 哪些变量算「剧情选择」是宿主剧本约定的事，基类不填不读；按名字寻址，不受会话标题校验约束。
+**剧情选择等变量**（1.12.0 起）：在 `VnStoryManager` 的「存档 · Saved Variables」里填变量名，或以 `*` 结尾的前缀（如 `选项_*`），
+它们就随上面三个方法一起存、读与重置：
+
+- 读档时写回存档里的值；存档里没有的、以及开新游戏时，还原成剧情库里的初始值，不会带着上一局的选择。
+- 支持整数与是 / 否两种变量，要先在剧情库里声明。按名字存，剧本重导入不受影响。
+- 留空（默认）时框架不碰任何变量，与 1.11.0 相同。
+
+**播放设置**（自动播放、倍速等）默认跟着剧情存档走：读旧档、开新游戏都会改掉玩家当前的设置。想让它们独立于存档，
+关掉「存档 · Save Playback Settings」，再用 `Playback.GetSettings()` / `ApplySettings()` 存进自己的全局设置（1.12.0 起）。
+
+> **覆写点（1.6.0 起）**：三个方法均为 `virtual`，宿主子类可以补充自己的数据。上面的名单留空时，
+> `VnStorySaveData.choices`（`List<VnStoryChoiceData>`，变量名 → 取值）也可以自己采集与回填。
 > 配套钩子 `OnConversationChoiceSelected(Subtitle)` 在玩家选中分支选项、其 Script 执行完毕后触发。
 > ⚠️ `LoadSaveData(null)` 会调 `ResetAll()`——覆写 `ResetAll` 时不要反过来调 `LoadSaveData`，会成环。
 
