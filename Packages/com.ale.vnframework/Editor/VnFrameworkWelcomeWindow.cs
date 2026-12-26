@@ -344,8 +344,8 @@ namespace Ale.VnFramework.Editor
                 "Fs Game Framework", VnFrameworkDefines.FsGameFramework, VnFrameworkDefines.PackageFs,
                 ref _fsEnabled, _fsInstalled,
                 Tr("启用后接入 Fs GameFramework 的相关系统功能。本版本只接入音频系统：" +
-                   "剧情演出的音频接缝 VnStoryAudio 会转调 AudioManager，BGM 按通道播放（同通道交叉淡入淡出），" +
-                   "环境音 / 音效 / 语音按 Key 播放。关闭时四个接口为空操作——不报错、不出声，演出流程照常推进。"),
+                   "剧情演出的音频接缝 VnStoryAudio 会转调 AudioManager，背景音乐与环境音按通道播放（同通道交叉淡入淡出），" +
+                   "音效 / 语音按 Key 播放。关闭时四个接口为空操作——不报错、不出声，演出流程照常推进。"),
                 Tr("  ⚠ 未检测到 {0} 的音频系统"),
                 Tr("尚未检测到 Fs GameFramework 的音频系统（Fs.GameFramework.Common.AudioSystem）。\n" +
                    "启用宏后，VnStoryAudio 将无法编译。\n\n确定要继续启用吗？"));

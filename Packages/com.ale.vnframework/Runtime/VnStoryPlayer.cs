@@ -289,8 +289,6 @@ namespace Ale.VnFramework
                 return;
             }
 
-            _sequenceStopAtBoundary = stopAtConversationBoundary;
-
             // 单段没有「连」可言，直接播，不留下任何队列状态。
             if (_sequence.Count == 1)
             {
@@ -309,6 +307,7 @@ namespace Ale.VnFramework
             _sequenceOnFinished = onFinished;
             _sequenceAutoStopOnFinished = autoStopOnFinished;
             _sequenceSkipStartEntryConditions = skipStartEntryConditions;
+            _sequenceStopAtBoundary = stopAtConversationBoundary;
             if (VnStoryManager.Instance) _sequenceAbortSerial = VnStoryManager.Instance.AbortSerial;
 
             PlaySequenceCurrent();

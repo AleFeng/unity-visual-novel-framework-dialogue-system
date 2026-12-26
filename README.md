@@ -94,7 +94,7 @@ Dialogue System 把「说什么、跳到哪」解决得很好，但「这句话�
 | **`VnPlaybackController`** | 播放控制。自动播放、播放速度档位、快进、新对话停止；与 `VnStoryManager` 同物体。 |
 | **`VnActorAnimator`** | 角色动画对接层。把演出层的播放 / 状态 / 皮肤请求转给 `AnimatorBase`，全部经就绪门控，不依赖帧序。 |
 | **`VnResponseButton`** | 分支选项按钮。派生自 Dialogue System 的 `StandardUIResponseButton`，附加已读 / 未读态表现。 |
-| **`VnStoryAudio`** | 音频接缝。按通道播放 BGM、按 Key 播放环境音 / 音效 / 语音；默认为空实现，见[可选宏开关](#-可选宏开关)。 |
+| **`VnStoryAudio`** | 音频接缝。按通道播放背景音乐与环境音、按 Key 播放音效 / 语音；默认为空实现，见[可选宏开关](#-可选宏开关)。 |
 
 > 每个组件的完整配置与使用流程见[详细文档](#-详细文档)。
 
@@ -387,7 +387,6 @@ Packages/com.ale.vnframework/        ← 包根
 - 一键 Demo 向导（欢迎窗口已就位，向导尚未做）。
 - 欢迎窗口的 Logo（`Docs~/Images/` 尚未建立；1.2.0 已移除那段从未生效的读取代码）。
 - `VnActorAnimator` 的单条动画播放与换装接口目前只能从 C# 调用，尚无对应的剧本字段标题。
-- 循环环境音每行对话都会被停掉，需要每行重复声明；后续考虑让它像 BGM 一样走通道语义。
 
 ## 📄 许可
 本项目基于 [MIT License](LICENSE) 开源，可自由用于商业与非商业项目。

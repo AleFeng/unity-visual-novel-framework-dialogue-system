@@ -188,16 +188,26 @@ namespace Ale.VnFramework.Tests
         public readonly List<string> Calls = new List<string>();
         public readonly Dictionary<string, float> Pitch = new Dictionary<string, float>();
 
+        /// <summary>各通道正在放的 Key。用例可以自己移除一条，表示它响完了。</summary>
+        public readonly Dictionary<string, string> Channels = new Dictionary<string, string>();
+
         public void PlayWithChannel(EVnAudioCategory category, string channelName, string audioKey, float volume, float pitch)
-            => Calls.Add("channel " + audioKey);
-        public void StopWithChannel(EVnAudioCategory category, string channelName) => Calls.Add("stopchannel " + channelName);
+        {
+            Calls.Add("channel " + audioKey);
+            Channels[channelName] = audioKey;
+        }
+        public void StopWithChannel(EVnAudioCategory category, string channelName)
+        {
+            Calls.Add("stopchannel " + channelName);
+            Channels.Remove(channelName);
+        }
         public void Play(EVnAudioCategory category, string audioKey, float volume, float pitch)
         {
             Calls.Add("play " + audioKey);
             Pitch[audioKey] = pitch;
         }
         public void Stop(EVnAudioCategory category, string audioKey) => Calls.Add("stop " + audioKey);
-        public bool IsPlaying(EVnAudioCategory category, string audioKey) => false;
+        public bool IsPlaying(EVnAudioCategory category, string audioKey) => Channels.ContainsValue(audioKey);
         public void SetPlaybackRate(EVnAudioCategory category, string audioKey, float rate) => Pitch[audioKey] = rate;
     }
 

@@ -138,6 +138,68 @@ namespace Ale.VnFramework.Tests
             }
         }
 
+        // 只有写了环境音字段的句子才切换：写新的就换，写空就停，没写的一直放着；三个字段各管各的
+        [UnityTest]
+        public IEnumerator Ambient_ChangesOnlyOnLinesThatConfigureIt()
+        {
+            Build(VnTestRig.Line("AudioAmbient1", "wind", "AudioSFX1", "bang", "AudioVoice1", "hello"), VnTestRig.Line(),
+                VnTestRig.Line("AudioAmbient1", "wind", "AudioAmbient2", "birds"), VnTestRig.Line("AudioAmbient1", "rain"),
+                VnTestRig.Line("AudioAmbient2", ""), VnTestRig.Line());
+            yield return null;
+            var channels = _rig.Audio.Channels;
+            var calls = _rig.Audio.Calls;
+            Assert.AreEqual("wind", channels["AudioAmbient1"]);
+
+            calls.Clear();
+            _rig.Continue();
+            yield return null;
+            CollectionAssert.AreEquivalent(new[] { "stop bang", "stop hello" }, calls, "没写环境音：环境音不动，音效与语音照旧停下");
+
+            calls.Clear();
+            _rig.Continue();
+            yield return null;
+            CollectionAssert.AreEqual(new[] { "channel birds" }, calls, "重复写同一条不从头放");
+
+            calls.Clear();
+            _rig.Continue();
+            yield return null;
+            CollectionAssert.AreEqual(new[] { "channel rain" }, calls);
+            Assert.AreEqual("birds", channels["AudioAmbient2"], "另一个字段不受影响");
+
+            calls.Clear();
+            _rig.Continue();
+            yield return null;
+            CollectionAssert.AreEqual(new[] { "stopchannel AudioAmbient2" }, calls);
+
+            _rig.Continue();
+            yield return null;
+            Assert.AreEqual("rain", channels["AudioAmbient1"]);
+            _rig.Manager.AbortVnStory();
+            Assert.IsEmpty(channels, "收场后停下");
+        }
+
+        [UnityTest]
+        public IEnumerator AmbientThatEnded_PlaysAgainWhenRepeated()
+        {
+            Build(VnTestRig.Line("AudioAmbient1", "bird"), VnTestRig.Line("AudioAmbient1", "bird"));
+            yield return null;
+            _rig.Audio.Channels.Clear();   // 不循环的一声鸟叫，响完了
+            _rig.Continue();
+            yield return null;
+            Assert.AreEqual(2, _rig.Audio.Calls.FindAll(c => c == "channel bird").Count);
+        }
+
+        [UnityTest]
+        public IEnumerator DelayedAmbient_StartsAtOnceWhenLineIsSkipped()
+        {
+            Build(VnTestRig.Line("AudioAmbient1", "wind|1|1|5"), VnTestRig.Line());
+            yield return null;
+            Assert.IsEmpty(_rig.Audio.Channels);
+            _rig.Continue();
+            yield return null;
+            Assert.AreEqual("wind", _rig.Audio.Channels["AudioAmbient1"]);
+        }
+
         [UnityTest]
         public IEnumerator VoicePitch_SurvivesFastForward()
         {

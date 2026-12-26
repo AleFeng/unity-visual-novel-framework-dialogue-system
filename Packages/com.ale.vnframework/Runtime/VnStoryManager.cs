@@ -87,11 +87,11 @@ namespace Ale.VnFramework
             // 暂停中被销毁：放开暂停。VnTween 的暂停是静态的，不放开的话之后所有演出补间都停着。
             if (_isPaused) Resume();
 
-            // 剧情还没停就被销毁（切场景）：排着的延迟播放会在本对象没了之后照样响起来，已在放的背景音乐也再没人停。
+            // 剧情还没停就被销毁（切场景）：排着的延迟播放会在本对象没了之后照样响起来，已在放的背景音乐与环境音也再没人停。
             // 退出时音频系统可能已经先拆掉，不去碰它
             if (!IsQuitting)
             {
-                ClearAllBGM();
+                ClearAllChannels();
                 ClearAllSfx();
             }
 
@@ -778,9 +778,9 @@ namespace Ale.VnFramework
             ClearAllBackground();
             // 清除所有 角色 预制体。场景特效 也会全部清除。
             ClearAllActors();
-            // 清除所有 背景音乐
-            ClearAllBGM();
-            // 清除所有 音效
+            // 清除所有 背景音乐与环境音
+            ClearAllChannels();
+            // 清除所有 音效与语音
             ClearAllSfx();
         }
 
@@ -3233,15 +3233,15 @@ namespace Ale.VnFramework
         [Tooltip("Conversation中，节点上配置的 字段标题 语音 [音频Key|音量|音调|延迟播放时间(秒)]")]
         [SerializeField] private string[] audioVoiceFieldTitle = { "AudioVoice1", "AudioVoice2", "AudioVoice3" };
         
-        // 各背景音乐通道正在放什么。key=字段标题（即通道名），用于收场时停止，以及跨行去重。
-        private readonly Dictionary<string, (string Key, float Volume, float Pitch)> _dicBgmChannels
-            = new Dictionary<string, (string, float, float)>();
+        // 各通道（背景音乐与环境音）正在放什么。key=字段标题（即通道名），用于收场时停止，以及跨行去重。
+        private readonly Dictionary<string, (EVnAudioCategory Category, string Key, float Volume, float Pitch)> _dicChannels
+            = new Dictionary<string, (EVnAudioCategory, string, float, float)>();
         // 记录 音频-字段标题 到 (音频Key, 音频类别, 剧本配的音调) 的映射表。进入到新的对话行时，停止所有上个对话行播放的音频。
-        // 之所以连类别一起记：环境音 / 音效 / 语音共用这张表，而停止时要把正确的类别回传给后端。
+        // 之所以连类别一起记：音效 / 语音共用这张表，而停止时要把正确的类别回传给后端。
         private readonly Dictionary<string, (string Key, EVnAudioCategory Category, float Pitch)> _dicSfxFieldTitleToAudioKey
             = new Dictionary<string, (string, EVnAudioCategory, float)>();
-        // 记录 背景音乐 延迟播放的 延时句柄。
-        private readonly List<ToolkitTweenHandle> _bgmDelayTweens = new List<ToolkitTweenHandle>();
+        // 记录 背景音乐与环境音 延迟播放的 延时句柄。
+        private readonly List<ToolkitTweenHandle> _channelDelayTweens = new List<ToolkitTweenHandle>();
         // 记录 音效音频 延迟播放的 延时句柄。
         private readonly List<ToolkitTweenHandle> _sfxDelayTweens = new List<ToolkitTweenHandle>();
         
@@ -3251,36 +3251,16 @@ namespace Ale.VnFramework
         /// <param name="subtitle"></param>
         private void OnConversationLineAudioChange(Subtitle subtitle)
         {
-            // 立即完成 所有背景音乐 延迟播放的 Tween。
-            // 立刻完成BGM的切换。避免BGM切换失败。
-            CompleteAllBGMDelayTweens();
-            // 背景音乐
-            for (int i = 0; i < audioBGMFieldTitle.Length; i++)
-            {
-                var audioFieldTitle = audioBGMFieldTitle[i];
-                var audioBGMParam = Field.LookupValue(subtitle.dialogueEntry.fields, audioFieldTitle);
-                if (audioBGMParam == "")
-                {
-                    // 停止背景音乐
-                    StopBGMByFieldTitle(audioFieldTitle);
-                }
-                else if (string.IsNullOrEmpty(audioBGMParam) == false)
-                {
-                    // 播放背景音乐
-                    PlayBGMByParam(audioFieldTitle, audioBGMParam);
-                }
-            }
+            // 立即完成 背景音乐与环境音 延迟播放的 Tween。
+            // 立刻完成切换。避免切换失败。
+            CompleteChannelDelayTweens();
+            // 背景音乐与环境音：写了字段的才切换（空值即停），没写的一直放着
+            ChangeChannels(EVnAudioCategory.Bgm, audioBGMFieldTitle, subtitle);
+            ChangeChannels(EVnAudioCategory.Ambient, audioAmbientFieldTitle, subtitle);
 
-            // 停止所有 上个对话行播放的 音频
+            // 停止 上个对话行播放的 音效与语音
             // 不再播放。避免 大量音频叠加播放。影响演出效果。
             ClearAllSfx();
-            // 环境音
-            for (int i = 0; i < audioAmbientFieldTitle.Length; i++)
-            {
-                var audioFieldTitle = audioAmbientFieldTitle[i];
-                var audioAmbientParam = Field.LookupValue(subtitle.dialogueEntry.fields, audioFieldTitle);
-                PlaySfxByParam(EVnAudioCategory.Ambient, audioFieldTitle, audioAmbientParam);
-            }
             // 音效
             for (int i = 0; i < audioSfxFieldTitle.Length; i++)
             {
@@ -3320,97 +3300,113 @@ namespace Ale.VnFramework
         }
 
         /// <summary>
-        /// 播放 背景音乐。
+        /// 按本行的字段切换一组通道。没写字段的通道不动，写了空值的停下。
         /// </summary>
-        /// <param name="audioFieldTitle">音频 字段标题</param>
+        /// <param name="category">背景音乐或环境音。</param>
+        /// <param name="fieldTitles">字段标题，一个字段一条通道。</param>
+        /// <param name="subtitle"></param>
+        private void ChangeChannels(EVnAudioCategory category, string[] fieldTitles, Subtitle subtitle)
+        {
+            foreach (var fieldTitle in fieldTitles)
+            {
+                var audioParam = Field.LookupValue(subtitle.dialogueEntry.fields, fieldTitle);
+                if (audioParam == null) continue;
+                if (audioParam == "")
+                {
+                    VnStoryAudio.StopWithChannel(category, fieldTitle);
+                    _dicChannels.Remove(fieldTitle);
+                }
+                else PlayChannelByParam(category, fieldTitle, audioParam);
+            }
+        }
+
+        /// <summary>
+        /// 在通道上播放 背景音乐或环境音。
+        /// </summary>
+        /// <param name="category">背景音乐或环境音。</param>
+        /// <param name="audioFieldTitle">音频 字段标题，即通道名。</param>
         /// <param name="audioParam"></param>
-        private void PlayBGMByParam(string audioFieldTitle, string audioParam)
+        private void PlayChannelByParam(EVnAudioCategory category, string audioFieldTitle, string audioParam)
         {
-            // 解析音频参数，获取音频Key和延迟时间
-            if (TryParseAudioParam(audioParam, out var audioKey, out var volume, out var pitch, out var delay))
+            if (!TryParseAudioParam(audioParam, out var audioKey, out var volume, out var pitch, out var delay))
             {
-                // 跨行去重：这个通道已经在放同一首，连续几行配同一首是常见写法。
-                // 后端不管这件事（见 IVnAudioBackend），再播一次就会从头放起
-                var bgm = (audioKey, volume, pitch);
-                if (_dicBgmChannels.TryGetValue(audioFieldTitle, out var playing) && playing.Equals(bgm)) return;
-
-                // 延迟播放
-                if (delay > 0f)
-                {
-                    var tweenHolder = new ToolkitTweenHandle[1];
-                    tweenHolder[0] = VnTween.DelayedCall(delay, () =>
-                    {
-                        // 延迟时间到，播放背景音乐。循环播放
-                        VnStoryAudio.PlayWithChannel(EVnAudioCategory.Bgm, audioFieldTitle, audioKey, volume, pitch);
-                        _dicBgmChannels[audioFieldTitle] = bgm;
-                        // 从 延迟播放的 句柄列表中 移除
-                        _bgmDelayTweens.Remove(tweenHolder[0]);
-                    }, unscaled: false);
-                    // 记录 延迟播放的 句柄。仅登记真正在途的：退出播放时起不了补间，返回的是空句柄
-                    if (tweenHolder[0].IsActive) _bgmDelayTweens.Add(tweenHolder[0]);
-                }
-                else
-                {
-                    // 立即播放背景音乐。循环播放
-                    VnStoryAudio.PlayWithChannel(EVnAudioCategory.Bgm, audioFieldTitle, audioKey, volume, pitch);
-                    _dicBgmChannels[audioFieldTitle] = bgm;
-                }
+                WarnIfAudioKeyMissing(audioFieldTitle, audioParam);
+                return;
             }
-            else WarnIfAudioKeyMissing(audioFieldTitle, audioParam);
+
+            // 跨行去重：这个通道已经在放同一首，连续几行配同一首是常见写法。
+            // 后端不管这件事（见 IVnAudioBackend），再播一次就会从头放起
+            var next = (category, audioKey, volume, pitch);
+            if (_dicChannels.TryGetValue(audioFieldTitle, out var playing) && playing.Equals(next) && !HasAmbientEnded(playing)) return;
+
+            void Play()
+            {
+                VnStoryAudio.PlayWithChannel(category, audioFieldTitle, audioKey, volume, pitch);
+                _dicChannels[audioFieldTitle] = next;
+            }
+
+            if (delay <= 0f)
+            {
+                Play();
+                return;
+            }
+
+            var tweenHolder = new ToolkitTweenHandle[1];
+            tweenHolder[0] = VnTween.DelayedCall(delay, () =>
+            {
+                Play();
+                // 从 延迟播放的 句柄列表中 移除
+                _channelDelayTweens.Remove(tweenHolder[0]);
+            }, unscaled: false);
+            // 记录 延迟播放的 句柄。仅登记真正在途的：退出播放时起不了补间，返回的是空句柄
+            if (tweenHolder[0].IsActive) _channelDelayTweens.Add(tweenHolder[0]);
         }
-        
+
+        // 环境音可能不循环（一声鸟叫），响完了再写一次就是要它再响一声。后端查不了播放状态时当作还在放。
+        // 背景音乐不查：只为语音实现了查询的后端会一直答「没在放」，那样每行都会从头放起
+        private static bool HasAmbientEnded((EVnAudioCategory Category, string Key, float Volume, float Pitch) playing)
+            => playing.Category == EVnAudioCategory.Ambient && VnStoryAudio.SupportsPlaybackInfo
+               && !VnStoryAudio.IsPlaying(playing.Category, playing.Key);
+
         /// <summary>
-        /// 停止 背景音乐。
+        /// 立即完成 背景音乐与环境音 延迟播放的 延时。
         /// </summary>
-        /// <param name="audioFieldTitle">音频 字段标题</param>
-        private void StopBGMByFieldTitle(string audioFieldTitle)
+        private void CompleteChannelDelayTweens()
         {
-            VnStoryAudio.StopWithChannel(EVnAudioCategory.Bgm, audioFieldTitle);
-            _dicBgmChannels.Remove(audioFieldTitle);
-        }
-        
-        /// <summary>
-        /// 立即完成 所有背景音乐 延迟播放的 延时。
-        /// </summary>
-        private void CompleteAllBGMDelayTweens()
-        {
-            // 立即完成 背景音乐 延迟播放的 延时。
             // 必须倒序索引遍历，不能用 foreach：Complete() 是同步的，会就地触发回调，
-            // 而回调里有 _bgmDelayTweens.Remove(...)，foreach 的枚举器会因版本号失配抛
+            // 而回调里有 _channelDelayTweens.Remove(...)，foreach 的枚举器会因版本号失配抛
             // InvalidOperationException（即使只有一个元素也会抛，返回 false 的那次 MoveNext 同样校验版本）。
-            for (int i = _bgmDelayTweens.Count - 1; i >= 0; i--)
+            for (int i = _channelDelayTweens.Count - 1; i >= 0; i--)
             {
-                _bgmDelayTweens[i].Complete();
+                _channelDelayTweens[i].Complete();
             }
-            _bgmDelayTweens.Clear();
+            _channelDelayTweens.Clear();
         }
 
         /// <summary>
-        /// 清除 所有背景音乐。
+        /// 清除 所有背景音乐与环境音。
         /// </summary>
-        private void ClearAllBGM()
+        private void ClearAllChannels()
         {
-            // 立即打断 背景音乐 延迟播放的 延时（不触发回调，故延迟的BGM不会再播）
-            for (int i = _bgmDelayTweens.Count - 1; i >= 0; i--)
+            // 立即打断 延迟播放的 延时（不触发回调，故不会再播）
+            for (int i = _channelDelayTweens.Count - 1; i >= 0; i--)
             {
-                _bgmDelayTweens[i].Kill();
+                _channelDelayTweens[i].Kill();
             }
-            _bgmDelayTweens.Clear();
-            // 停止所有 记录的 背景音乐通道
-            // 用通道路径停、而不是 Key 路径：BGM 是经 PlayWithChannel(Bgm, 字段标题, …) 播出的，
-            // 字典的 Key 才是通道名。IVnAudioBackend 明确区分这两条路径，
-            // 按 Key 停一条按通道播出的 BGM，在任何合规后端上都停不掉——当前是空后端，故听不出来。
-            foreach (var kvp in _dicBgmChannels)
+            _channelDelayTweens.Clear();
+            // 用通道路径停、而不是 Key 路径：它们是经 PlayWithChannel(类别, 字段标题, …) 播出的，
+            // 字典的 Key 才是通道名。IVnAudioBackend 明确区分这两条路径，按 Key 停在任何合规后端上都停不掉。
+            foreach (var kvp in _dicChannels)
             {
-                VnStoryAudio.StopWithChannel(EVnAudioCategory.Bgm, kvp.Key);
+                VnStoryAudio.StopWithChannel(kvp.Value.Category, kvp.Key);
             }
-            _dicBgmChannels.Clear();
+            _dicChannels.Clear();
         }
-        
+
         /// <summary>
         /// 播放 音频。
         /// </summary>
-        /// <param name="category">音频类别。环境音 / 音效 / 语音共用本方法，类别用于回传给音频后端。</param>
+        /// <param name="category">音频类别。音效 / 语音共用本方法，类别用于回传给音频后端。</param>
         /// <param name="audioFieldTitle">音频 字段标题。用于确定槽位。</param>
         /// <param name="audioParam">音频参数 内容。</param>
         private void PlaySfxByParam(EVnAudioCategory category, string audioFieldTitle, string audioParam)
@@ -3453,7 +3449,7 @@ namespace Ale.VnFramework
         }
         
         /// <summary>
-        /// 清除 所有音频。环境音、音效、语音。
+        /// 清除 所有音效与语音。
         /// </summary>
         private void ClearAllSfx()
         {

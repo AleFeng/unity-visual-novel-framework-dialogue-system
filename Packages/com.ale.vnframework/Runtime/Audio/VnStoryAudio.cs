@@ -4,7 +4,7 @@ namespace Ale.VnFramework
 {
     /// <summary>
     /// VN 剧情演出的音频门面。演出侧只需要四件事：按通道播放 / 停止（承载 BGM），
-    /// 按 Key 播放 / 停止（承载环境音、音效、语音）。
+    /// 按 Key 播放 / 停止（承载音效、语音）。
     ///
     /// <para>具体由哪个音频系统实现与演出逻辑无关，因此本类把这层依赖收敛到<b>单个可替换的后端</b>
     /// （<see cref="IVnAudioBackend"/>）。默认是 <see cref="NullVnAudioBackend"/> 全空操作——
@@ -57,7 +57,7 @@ namespace Ale.VnFramework
         public static bool IsAvailable => _backend != null;
 
         /// <summary>
-        /// 按通道播放。通道用于承载 BGM——同一通道再次播放会交叉淡入淡出到新曲目。
+        /// 按通道播放。通道用于承载背景音乐与环境音——同一通道再次播放会交叉淡入淡出到新的一条。
         /// </summary>
         /// <param name="category">音频类别。</param>
         /// <param name="channelName">通道名。VN 侧以音频字段标题充当，一个字段一条通道。</param>
@@ -71,7 +71,7 @@ namespace Ale.VnFramework
         public static void StopWithChannel(EVnAudioCategory category, string channelName)
             => Backend.StopWithChannel(category, channelName);
 
-        /// <summary>按 Key 播放音频（环境音 / 音效 / 语音）。</summary>
+        /// <summary>按 Key 播放音频（音效 / 语音）。</summary>
         public static void Play(EVnAudioCategory category, string audioKey, float volume, float pitch)
             => Backend.Play(category, audioKey, volume, pitch);
 

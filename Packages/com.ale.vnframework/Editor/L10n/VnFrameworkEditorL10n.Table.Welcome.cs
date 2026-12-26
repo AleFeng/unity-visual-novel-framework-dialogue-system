@@ -63,14 +63,14 @@ namespace Ale.VnFramework.Editor
                 "プロジェクトで実際に統合する外部システムに応じて有効化します。ATK_*（TextMeshPro / " +
                 "Localization / Addressables）はプロジェクト全体の設定で、Ale Toolkit のウェルカムウィンドウで設定します。");
             Add("启用后接入 Fs GameFramework 的相关系统功能。本版本只接入音频系统：" +
-                "剧情演出的音频接缝 VnStoryAudio 会转调 AudioManager，BGM 按通道播放（同通道交叉淡入淡出），" +
-                "环境音 / 音效 / 语音按 Key 播放。关闭时四个接口为空操作——不报错、不出声，演出流程照常推进。",
+                "剧情演出的音频接缝 VnStoryAudio 会转调 AudioManager，背景音乐与环境音按通道播放（同通道交叉淡入淡出），" +
+                "音效 / 语音按 Key 播放。关闭时四个接口为空操作——不报错、不出声，演出流程照常推进。",
                 "Integrates Fs GameFramework. This version wires up the audio system only: the VnStoryAudio seam " +
-                "forwards to AudioManager — BGM plays per channel (cross-fading within a channel), while ambience / " +
+                "forwards to AudioManager — BGM and ambience play per channel (cross-fading within a channel), while " +
                 "SFX / voice play by key. When disabled, all four entry points are no-ops: no errors, no sound, " +
                 "and the presentation continues normally.",
                 "Fs GameFramework を統合します。本バージョンではオーディオシステムのみ接続します：VnStoryAudio " +
-                "が AudioManager に転送し、BGM はチャンネル単位（同一チャンネルはクロスフェード）、環境音 / SE / " +
+                "が AudioManager に転送し、BGM と環境音はチャンネル単位（同一チャンネルはクロスフェード）、SE / " +
                 "ボイスは Key 単位で再生されます。無効時は 4 つの API がすべて空操作となり、エラーも音も出ず演出は通常どおり進行します。");
             Add("  ⚠ 未检测到 {0} 的音频系统",
                 "  ⚠ Audio system of {0} not detected",
