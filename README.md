@@ -282,7 +282,7 @@ Tools > Ale Toolkit > VN Framework > Welcome
 
 ## 🖥️ 基础设置
 
-![alt text](Packages/com.ale.vnframework/Docs~/image.png)
+![alt text](Packages/com.ale.vnframework/Docs~/image.webp)
 
 在 `Tools → Pixel Crushers → Dialogue System → Welcome Window` 打开 Dialogue System 的欢迎界面，
 在 **Enable support for** 栏勾选实际用到的插件：

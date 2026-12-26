@@ -73,7 +73,7 @@
 场景特效；富文本效果、表情图标；文本打字机效果、停顿、速度控制；
 音频配置、背景音乐、环境音、特效音、语音；
 
-![alt text](image-14.png)
+![alt text](image-14.webp)
 
 - 示例场景
   - `Assets/Samples/Ale VN Framework/<版本>/VN Framework Demo/VnStorySamples.unity`（先在 Package Manager 里导入 **VN Framework Demo** 样例）
@@ -82,12 +82,12 @@
 
 <video controls="" poster="" src="Movie_011.mp4" ></video>
 
-![alt text](image-59.png)
+![alt text](image-59.webp)
 
 - 示例视频
   - 可以在 [视频链接](Movie_011.mp4) 中，点击 [View raw]按钮，下载视频进行观看。
 
-![alt text](image-15.png)
+![alt text](image-15.webp)
 
 - 剧情演出配置
   - 示例场景的 剧情演出数据的配置，具有很多参考价值。
@@ -112,25 +112,25 @@
 通过最简洁的流程，快速熟悉 剧情演出 系统。\
 而关于 详细的配置方法，会在之后的教程中 逐一进行解说。
 
-![alt text](image.png)
+![alt text](image.webp)
 
 - 打开示例场景。
   - 打开 [示例场景](#示例场景) 中的 VnStorySamples。
   - 在示例场景中，可以直接进入 剧情演出 来进行测试。
 
-![alt text](image-1.png)
+![alt text](image-1.webp)
 
 - 找到 剧情演出的 数据文件。
   - 在 Hierarchy 面板中，显示了 当前场景中的 所有物体。
   - 选中 VnStoryManager 物体，在 Inspector 面板中，会显示 选中物体的 所有组件 及其 数据。
   - 在 DialogueSystemController 组件上，配置了一些 剧情演出相关的数据。
   - 点击组件中 Initial Database 栏右侧 配置的数据文件，就会在Project面板中 快速找到 指定的文件。
-    ![alt text](image-2.png)
+    ![alt text](image-2.webp)
   - 鼠标双击，就可以打开 剧情演出 的编辑窗口。
   - 在 Dialogue编辑器窗口 的左下角，会显示正在编辑的 剧情演出的 数据文件名称。
   - 之后，需要使用该 编辑器窗口，进行所有 剧情演出 相关的数据配置。
 
-![alt text](image-3.png)
+![alt text](image-3.webp)
 
 - 编辑 角色数据。
   - 选中上方列表中的 Actors 页面，在这里 可以增删所有的 出场角色 并进行编辑。
@@ -138,38 +138,38 @@
   - 选中需要编辑的 角色条目，在 Inspector 面板中，就会显示 对应的数据。
   - 详细的数据讲解，会在之后的教程进行说明，这里 先直接使用已有的 “旁白”“玩家”“配角”的 角色数据。
 
-![alt text](image-4.png)
+![alt text](image-4.webp)
 
 - 编辑 剧情演出数据。
   - 选中上方列表中的 Conversations 页面，在这里 可以编辑 剧情演出的 对话流程、对话数据 与 场景演出。
   - 点击右上角的[Menu]，会显示 各类操作按钮。点击[New Conversation]创建一个 新的剧情演出。
   - 通过[Delete Conversation]可以删除 当前正在编辑的 剧情演出。
-    ![alt text](image-5.png)
+    ![alt text](image-5.webp)
   - 一个 Conversation 就是一场完成的 剧情演出。
   - 左上角会显示 当前编辑中的 Conversation，点击后 会显示 所有Conversation的下拉列表。在列表中进行 Conversation的切换。
   - 点击下方的空白处，在 Inspector面板中 就会显示 Conversation的 数据详情。例如，在Title栏中，可以修改 Conversation的名称。例如，可以修改为“第一章-第一节”。
 
-![alt text](image-6.png)
+![alt text](image-6.webp)
 
 - 编辑 剧情演出数据-对话节点。
   - 在<START>节点上，鼠标右键 打开操作菜单，点击[Create Child Node]按钮，就可以快速创建下一个 对话节点。
-    ![alt text](image-7.png)
+    ![alt text](image-7.webp)
   - 连续在新的 对话节点 上，通过[Create Child Node]来创建 连续的 对话节点流程。
   - <START>标记了开始的 对话节点，通常是不可编辑的，仅作为 对话开始的标记。
   - <END>标记了结束的 对话节点，根据对话流程 也会存在多个<END>节点。
-    ![alt text](image-8.png)
+    ![alt text](image-8.webp)
   - 对话节点 上可以通过[Create Child Node]来快速创建多个 后续对话节点，作为 对话流程的分支。
   - 如果 多个分支的 对话节点 的 说话的角色(Actor)是玩家时，游戏中就会出现 分支选项菜单(Response Menu) 由玩家进行选择。
   - 创建的 后续对话节点，可能会重叠在一起。在空白处 鼠标右键 展开操作菜单，点击 Arrange Nodes 中的按钮，可以 自动排版。
   - 建议使用 Vertically(alternate)，获得 垂直且紧凑的 节点排版。
-    ![alt text](image-9.png)
+    ![alt text](image-9.webp)
   - 节点与节点之间的流程，会通过 →箭头链接 来标明 对话的流程。
   - 鼠标左键 点击，就可以选中 →箭头链接，再鼠标右键 展开箭头链接的 操作菜单。
   - 通过[Delete Link]就可以删除 →箭头链接。
-    ![alt text](image-10.png)
+    ![alt text](image-10.webp)
   - 想要将 两个对话节点 进行链接，需要在 作为起点的 对话节点上鼠标右键 展开操作菜单。点击[Make Link]来创建 →箭头链接。
   - 之后，点击 作为终点的 对话节点，就可以完成 两个对话节点 的链接。
-    ![alt text](image-11.png)
+    ![alt text](image-11.webp)
   - 点击选中某个 对话节点，在 Inspector面板中 就会显示该对话节点的 详细数据。
   - Actor条目 是 说话的角色，可以点击右侧的下拉菜单 进行切换。在流程图中 通常显示为 蓝色的节点。
   - Conversant条目 是 谈话对象的角色，可以点击右侧的下拉菜单 进行切换。在流程图中 通常显示为 灰色的节点。
@@ -177,7 +177,7 @@
   - 还会有其他的 背景、角色、头像、特效 的条目 用于相关的配置。详细的配置方法，会在之后的教程中进行解说。
   - 至此，剧情演出的 对话流程 的基础配置，就完成了。
 
-![alt text](image-12.png)
+![alt text](image-12.webp)
 
 - 测试 剧情演出 对话流程。
   - 打开 [示例场景](#示例场景) 中的 VnStorySamples。
@@ -185,7 +185,7 @@
   - Conversation Name 栏中，填写 想要测试的 Conversation 的名称。即之前在Conversation的Title栏中填写的“第一章-第一节”。
   - Auto Play Timing 选择 OnStart，运行游戏时 就会自动播放 这段剧情演出。
   - 最后，点击 上方中央的[开始]按钮 就可以运行游戏，进行剧情演出的测试。
-    ![alt text](image-13.png)
+    ![alt text](image-13.webp)
   - 在 Game 面板中，就会显示 实际的 剧情演出的游戏画面。分支选项 会显示在游戏画面的中央。
   - 运行游戏后，上方中央的[开始]按钮 会转变为[停止]按钮，点击后即可 停止游戏的运行。
   - 因为还没有配置 场景中的 背景图片，所以整个场景都是黑色的。在之后的教程中，会详细讲解 场景的配置。
@@ -197,14 +197,14 @@
 
 ## 剧情演出管理器 预制体
 
-![alt text](image-16.png)
+![alt text](image-16.webp)
 
 - 相关的配置，需要在 剧情演出管理器 预制体上进行。建议直接在 Project 面板的 预制体源文件上 进行配置的修改。
 - 场景中的所有物体 会显示在 Hierarchy 面板中，蓝色的物体代表是预制体，鼠标右键 场景中的预制体，点击操作菜单中的[Prefab > Select Asset]就能在 Project 面板中，快速找到并选中 预制体的源文件。
 
 ### 「文件路径与类型」
 
-![alt text](image-17.png)
+![alt text](image-17.webp)
 
 - 需要配置 文件路径 与 文件类型 的，有 背景、角色、角色头像、场景特效。只有放置到 指定文件夹中的 美术资源，才可以在 Dialogue System 的 Conversation 中在 对话节点 上进行配置。
 - 文件夹路径 是 Addressables 地址的前半段，后面直接接上 对话节点里填的名称 和 扩展名，所以 最后需要使用“/”进行结尾。例如样例的 `VNFrameworkDemo/Assets/ActorsHead/`。没有给资源设置过短地址时，地址就是完整路径，如 `Assets/Story/ActorsHead/`。
@@ -224,7 +224,7 @@
 
 - FieldTitle结尾的条目，配置了用于 对话节点中的 背景图、角色、特效、音频等配置的 字段条目的标题。可以直接使用 默认的配置，<span style="color: rgb(255, 255, 0);">**<可不进行修改>**</span>。
 
-![alt text](image-18.png)
+![alt text](image-18.webp)
 
 - 角色、特效等 能够同时出现多个，因此对应的 字段条目 数量也可以通过 对应的[+][-]按钮 来进行增删。
   - BackgroundFieldTitle：背景。
@@ -243,7 +243,7 @@
   - EffectScaleFieldTitle：特效缩放。内容值的格式为 [缩放X|缩放Y|缩放Z|缩放速度倍率]。
   - EffectAnimFieldTitle：特效动画。内容值的格式为 [动画Key1|动画Key2|动画Key3]。
 
-![alt text](image-19.png)
+![alt text](image-19.webp)
 
 - 音频文件 虽然无需配置 文件夹路径，但需要在 音频系统中进行提前配置。配置方法 会在之后的教程中进行解说。
   - AudioBGMFieldTitle：背景音乐。内容值的格式为 [音频名称Key|音量|音调|延迟播放时间]。
@@ -276,7 +276,7 @@
 
 ### 「角色动画预制体」
 
-![alt text](image-55.png)
+![alt text](image-55.webp)
 
 - 添加 Vn Actor Animator 组件。
   - 鼠标单击 选中 Hierarchy面板中的 预制体的根物体。
@@ -326,7 +326,7 @@
 
 角色、对话节点 等对象上，会保存对应的 数据。而所有的数据 均以 字段条目的形式进行配置。
 
-![alt text](image-25.png)
+![alt text](image-25.webp)
 
 - 在 All Fields 中，会显示所有的 字段条目。
   - 鼠标单击 All Fields 就可以展开 所有字段条目 的列表。
@@ -334,7 +334,7 @@
   - 通过右边的[+][-]按钮，可以 增加或删除 自定义的 字段条目。
   - 通过右边的[↑][↓]按钮，可以 调整条目的顺序，进行整理。
 
-![alt text](image-21.png)
+![alt text](image-21.webp)
 
 - 在条目的 各个栏目中，配置字段条目的 类型、名称、内容值。以此来制作 剧情演出的 所有内容。
   - Title：字段标题。标明了这个字段条目的 标题名称，告诉 剧情演出系统，这个字段条目 是作为什么功能使用的。
@@ -351,7 +351,7 @@
 ## 全局变量
 
 使用全局变量，存储数据 并进行使用。
-![alt text](image-30.png)
+![alt text](image-30.webp)
 
 - 点击上方页面列表中的 Variable，切换到 全局变量页面。
 - 通过右下的[+][-]按钮，就可以添加或删除 变量条目。
@@ -366,7 +366,7 @@
 ## 角色
 
 在Actors页面中，进行出场角色的配置。
-![alt text](image-20.png)
+![alt text](image-20.webp)
 
 - 点击上方页面列表中的 Actors，切换到 角色列表页面。
 - 通过右下的[+][-]按钮，就可以添加或删除 角色条目。
@@ -385,7 +385,7 @@
 ## 对话节点
 
 在 Conversations 页面中，进行剧情演出的 对话流程 的配置。对话节点、分支流程。
-![alt text](image-26.png)
+![alt text](image-26.webp)
 
 - 点击上方页面列表中的 Conversations，切换到 角色列表页面。
 - 关于 对话节点 的 增加、删除、链接、排版、编辑，可以参考[快速入门](#快速入门)与[官方教程](#官方教程)的内容。
@@ -404,27 +404,27 @@
   - Script：执行脚本。在本节点会执行的行为。详细的使用方法，会在 [分支对话节点](#分支对话节点) 进行讲解。
   - Events：事件。<span style="color: rgb(255, 255, 0);">**<非必须>**</span>。进入该 对话节点 时 发送的Unity事件。通常由 开发人员 进行使用。
   - All Fields：所有的 数据 字段条目。该 对话节点 上的所有 数据字段条目。剧情演出相关的 字段条目，如 [更换头像图片](#更换头像)、场景的 [背景](#场景的背景)、[角色](#场景的角色)、[特效](#场景的特效)、[音频](#场景的音频) 等配置，会在之后的教程中进行讲解。
-    ![alt text](image-29.png)
+    ![alt text](image-29.webp)
   - Links To：链接子节点。<span style="color: rgb(255, 255, 0);">**<非必须>**</span>。显示了所有 链接的下一个 子节点的列表。使用右侧的[↑][↓]按钮来调整顺序，使用最右侧的[优先级类型]来修改 优先级。
 
 ## 分支对话节点
 
 当一个 对话节点 的后续，存在多个 对话节点 时，就会形成 分支对话节点。
-![alt text](image-28.png)
+![alt text](image-28.webp)
 
 - 玩家分支节点
   - 当分支节点的Actor设置为 玩家时，所有的分支节点 会作为 分支选项菜单(Response Menu) 显示在 游戏的剧情演出中，由玩家进行选择。
 - 配角分支节点
   - 当分支节点的Actor设置为 配角时，所有的分支节点 会通过 条件列表 来判断是否满足 进入节点的条件。
 
-![alt text](image-32.png)
+![alt text](image-32.webp)
 
 - 通过 [全局变量](#全局变量) 可以保存玩家在 玩家分支选项 的 选择，并在后续的 配角分支节点 作为判断条件，以此影响后续的 分支节点的 走向。
   - 如图所示，在 Script(脚本行为) 中，将“选项序号”这个全局变量 的 内容值 设置为 1，其他两个 分支节点 分别是设置为 2 与 3。
   - 之后，在 Conditions(判断条件) 中，判断“选项序号”这个全局变量 的 内容值 是否为 1，其他两个 分支节点 分别是判断是否为 2 或 3。
   - Script(脚本行为) 与 Conditions(判断条件) 的配置方式，会在下方的教程中进行解说。
 
-![alt text](image-27.png)
+![alt text](image-27.webp)
 
 - Conditions：条件列表。满足条件 才能够进入的 对话节点。
   - 通常用于 分支的 对话节点 分别设置成不同的条件，通过条件来决定会进入哪个分支的 对话节点。例如，使用 好感度的数值要求 作为条件。
@@ -441,7 +441,7 @@
   - 条件文本框：最下方的文本框中，以Lua代码的格式 写入了现有的条件。可以使用上述的 条件菜单 进行修改，无需手动书写。
   - False Condition Action：未满足条件时的行动。Block阻挡，不能进入该 对话节点。Passthrough通过，能够进入该 对话节点。一般会设置为Block。
 
-![alt text](image-31.png)
+![alt text](image-31.webp)
 
 - Script：执行脚本。在本节点会执行的行为。
   - 通常用于 分支的 对话节点 保存 玩家的选择，作为之后的 对话节点 的 行为，以此影响后续的 分支流程 的走向。
@@ -461,10 +461,10 @@
 
 ## 消息提示
 
-![alt text](image-57.png)
+![alt text](image-57.webp)
 在对话过程中，弹出 消息提示气泡。
 
-![alt text](image-58.png)
+![alt text](image-58.webp)
 
 - 在 对话节点上，添加一个 消息提示的 脚本行为。
   - 选中需要添加 消息提示的 对话节点，在 Inspector面板中，找到 Script(执行脚本) 栏。
@@ -478,7 +478,7 @@
       - √勾选时，脚本行为菜单 中配置的 脚本行为 会附加到 现有的 脚本行为上。
       - 不勾选时，会清空现有的 脚本行为 只使用现在 脚本行为菜单 中配置的 脚本行为。
 
-![alt text](image-60.png)
+![alt text](image-60.webp)
 
 - 在 多语言文本表中，添加一个 提示消息的 多语言文本条目。
   - 打开 多语言文本表 的编辑器窗口。
@@ -491,7 +491,7 @@
       - 点击[-]按钮，可以删除 最下方的 字段条目。
       - 拖拽条目左侧的[=]按钮，可以调整 条目的顺序。
 
-    ![alt text](image-61.png)
+    ![alt text](image-61.webp)
   - 配置 新的 多语言文本条目。
     - 字段标题：在条目左侧的 输入框中，填写 字段标题。作为 唯一标识 进行识别与查找。
       - 之前在 对话节点 上添加的 消息提示脚本行为 上输入的 消息提示文本内容(“试着商讨一下现在的状况吧！”)，会被直接作为 字段标题 来找到对应的 多语言文本条目。
@@ -503,7 +503,7 @@
 ## 更换头像
 
 更换 对话框中的 头像图片。
-![alt text](image-33.png)
+![alt text](image-33.webp)
 
 - 更换 当前说话角色的 对话框头像 图片。
   - 需要在 All Fields 中添加一个 字段条目，并将 Title(字段标题) 设置为 DialogueHead。Type(类型) 设置为 Text。
@@ -530,7 +530,7 @@
 ## 场景的背景
 
 切换背景图片。
-![alt text](image-34.png)
+![alt text](image-34.webp)
 
 - 更换 当前场景的 背景图片。
   - 需要在 All Fields 中添加一个 字段条目，并将 Title(字段标题) 设置为 Background。Type(类型) 设置为 Text。
@@ -544,7 +544,7 @@
 
 配置场景中的角色。设置角色的 位置、旋转、缩放、动画。\
 实现简单的 位置移动、旋转、缩放变化的动画效果，并播放美术制作的 2D动画(Spine / Live2D / Unity动画均可)。
-![alt text](image-35.png)
+![alt text](image-35.webp)
 
 - 配置 当前场景的 出场角色。
   - 需要在 All Fields 中添加一个 字段条目，并将 Title(字段标题) 设置为 需要的名称。Type(类型) 设置为 Text。
@@ -584,7 +584,7 @@
   - 动画Key：可以使用的动画Key，提前配置在 角色预制体 上。具体的配置方法，请参照 [角色的导入](#角色的导入)。
   - 设置一次后 角色动画 持续不变。还原操作 只能再次设置为 原来的 Value(内容值)。
 
-![alt text](image-36.png)
+![alt text](image-36.webp)
 
 - 角色预制体 在设置一次后会 持续存在 于场景中。
   - 之后，仅需设置 角色位置、旋转、缩放、动画，就可以修改 已经存在的对应的 角色预制体。无需重复配置 角色预制体的 字段条目。
@@ -595,7 +595,7 @@
 
 配置场景中的特效。设置特效的 位置、旋转、缩放、动画。
 实现简单的 位置移动、旋转、缩放变化的动画效果，并播放美术制作的 2D动画(Spine / Live2D / Unity动画均可)。
-![alt text](image-37.png)
+![alt text](image-37.webp)
 
 - 配置方式与 [场景的角色](#场景的角色) 相同，这里仅列出 字段条目 的名称。
   - 特效资源的 导入与设置 可以参考 [特效的导入](#特效的导入)
@@ -613,7 +613,7 @@
 ## 场景的音频
 
 背景音乐、环境音、特效音、语音的配置。
-![alt text](image-38.png)
+![alt text](image-38.webp)
 
 - 配置 当前场景的 音频。
   - 需要在 All Fields 中添加一个 字段条目，并将 Title(字段标题) 设置为 需要的名称。Type(类型) 设置为 Text。
@@ -665,7 +665,7 @@
 | \<sprite=3> | 图标。在文字中间插入图标，“=”后面输入的是符号的 序号，序号从0开始。图标的序号与自定义，请查看 [富文本图标的导入](#富文本图标的导入) |
 | \<sprite name="wink"> | 图标。在文字中间插入图标，也可以使用 预先设定好的名称 来指定图标。 |
 
-![alt text](image-40.png)
+![alt text](image-40.webp)
 
 - 例如 “他的\<b>力量值\</b>很高” 使用 “\<b>\</b>” 将 “力量值”包起来，就可以加粗字体。
   - 另外，可以使用 多个符号 进行多重包裹。例如 \<color=#FFDD00>\<b>力量值\</b>\</color> 在加粗的同时 还修改了颜色。
@@ -703,12 +703,12 @@
 | ru      | Russian (ru) 俄罗斯语 |
 | fr      | French (fr) 法语 |
 
-![alt text](image-22.png)
+![alt text](image-22.webp)
 
 - 需要填写多语言文本的，一般有 角色名称、角色描述、对话文本、选择节点的标题。
   - 多语言需要的 字段条目，已经配置在了 Templates 页面中，如果缺失了一些 多语言 字段条目，可以点击 All Fields 右侧的[Template]按钮，就会从已经配置的 Template 中 将缺失的 字段条目 自动补充上去。
 
-![alt text](image-23.png)
+![alt text](image-23.webp)
 
 - 角色名称
   - Display Name：默认的 角色显示名称。找不到对应语言的 文本内容时，就会使用这个 默认的文本内容。
@@ -717,7 +717,7 @@
   - Description：默认的 角色描述。找不到对应语言的 文本内容时，就会使用这个 默认的文本内容。
   - Description [语言代码]：对应语言的 角色描述。
 
-![alt text](image-24.png)
+![alt text](image-24.webp)
 
 - 对话文本
   - Dialogue Text：对话文本。默认文本。找不到对应语言的 文本内容时，就会使用这个 默认的文本内容。
@@ -732,7 +732,7 @@
 Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导出 / 导入 CSV**</span> 的功能：把全库文本导出成表格，\
 用 Excel 等工具批量翻译后再导回，这才是实际推荐的做法。
 
-![alt text](localization_export_import.png)
+![alt text](localization_export_import.webp)
 
 - 打开 Dialogue 编辑器窗口，切到 **Database** 页签，展开 **Localization Export/Import** 折叠栏。
 - **Languages**：要处理的语言代码列表，一行一个。
@@ -759,7 +759,7 @@ Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导�
 # UI样式
 
 剧情演出系统的UI样式，可以根据美术设计的需求，进行自定义的修改。
-![alt text](image-49.png)
+![alt text](image-49.webp)
 
 - 在 Project面板中，选中 VnStoryManager预制体。
   - 在右侧的 Inspector面板中，找到 Dialogue System Controller组件。
@@ -769,7 +769,7 @@ Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导�
   - 将新的 UI预制体 的名称 修改为 具有辨识度的名称，以便于区分。
   - 将新的 UI预制体 拖拽到 Dialogue System Controller组件 的 Dialogue UI 条目上，替换掉 当前的 UI预制体。
 
-![alt text](image-52.png)
+![alt text](image-52.webp)
 
 - 修改新的 UI预制体 来实现 UI样式的自定义。
   - Standard Dialogue UI 是 剧情演出系统UI的核心组件。通常会直接挂载到 UI预制体的根物体上。
@@ -780,7 +780,7 @@ Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导�
 
 ## UI玩家对话面板 与 UI配角对话面板
 
-![alt text](image-53.png)
+![alt text](image-53.webp)
 
 - Standard UI Subtitle Panel：玩家对话面板 与 配角对话面板 的 核心组件。
   - 组件上的 条目，一般都不需要替换，点击条目右侧 已经设置好的 UI元素，就可以在 Hierarchy面板中 选中 UI元素，直接进行修改。
@@ -796,11 +796,11 @@ Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导�
 
 ## UI分支选项面板
 
-![alt text](image-50.png)
+![alt text](image-50.webp)
 
 - Standard UI Menu Panel：分支选项面板的 核心组件。
   - Panel：背景底板的Image组件。可以修改背景底板的图片、颜色等属性。
-    ![alt text](image-51.png)
+    ![alt text](image-51.webp)
   - Button Template：分支选项按钮的 模板。可以修改按钮的图片、颜色、文本样式等属性。
     - Button：按钮组件。一般不需要替换，直接修改 按钮组件的属性、排版 即可。
     - Label：按钮上的文本组件。一般不需要替换，直接修改 文本组件的属性、排版 即可。
@@ -815,7 +815,7 @@ Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导�
 
 ## UI消息面板
 
-![alt text](image-54.png)
+![alt text](image-54.webp)
 
 - UI Panel：通用的 基础面板组件，没有什么额外的功能。
   - 子物体Alert Text：消息文本组件。直接修改文本组件的 属性、排版、位置 即可。
@@ -825,7 +825,7 @@ Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导�
 
 ## UI动画
 
-![alt text](image-56.png)
+![alt text](image-56.webp)
 
 - 使用 Animator组件 来制作 UI动画。
   - 可以在 UI预制体 的 根物体上，添加 Animator组件 来制作 UI动画。
@@ -847,9 +847,9 @@ Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导�
 
 ## 阅读所有选项
 
-![alt text](image-48.png)
+![alt text](image-48.webp)
 当需要玩家 阅读所有的 分支选项 后，才能进入后续剧情时，可以按照以下方式 进行配置。
-![alt text](image-39.png)
+![alt text](image-39.webp)
 
 - 添加多个 分支选项。
   - 选定一个节点 作为 开始节点，后续添加多个 后续节点，形成 分支选项。
@@ -860,7 +860,7 @@ Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导�
   - 最后一个 3号 分支节点，后续对话节点 则是 进入后续的 主线剧情的节点上。
     - 这样就可以使 玩家在选择了 3号 分支选项 之后，才会进入后续的 主线剧情。
 
-![alt text](image-41.png)-
+![alt text](image-41.webp)-
 
 - 创建 分支选项是否已读 的 全局变量。
   - 全局变量 是在 Dialogue System 中 任何对话节点 都可以访问到的 变量。
@@ -873,7 +873,7 @@ Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导�
     - Description：描述。<span style="color: rgb(255, 255, 0);">**<非必须>**</span>。仅作为 备注。
     - Type：变量类型。设置为 Boolean(布尔)，代表 该变量的内容值 只能是 True 或 False。
 
-![alt text](image-42.png)
+![alt text](image-42.webp)
 
 - 重置 选项是否已读 的 全局变量。
   - 点击Dialogue窗口 上方的 Conversations页签，回到 对话节点页面。
@@ -897,14 +897,14 @@ Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导�
     - 应用后，在 Script(执行脚本)文本框中，就会自动生成 脚本行为的 Lua代码了。
     - 例如，设置了“选项1已读”这个变量的值 设置为 False，那么就会生成如下的 Lua代码：`Variable["选项1已读"] = false`。
 
-![alt text](image-43.png)
+![alt text](image-43.webp)
 
 - 记录 已读分支选项 的 全局变量。
   - 选中 1号 分支节点，在右侧的 Inspector面板 中，找到 Script(执行脚本)。
   - 配置 脚本行为 来将“选项1已读”这个全局变量 的值 设置为 True。
   - 同样的方式，在 2号 分支节点 上 配置 脚本行为 来将“选项2已读”这个全局变量 的值 设置为 True。
 
-![alt text](image-44.png)
+![alt text](image-44.webp)
 
 - 判断 所有的分支选项 是否已读。
   - 选中 3号 分支节点，在右侧的 Inspector面板 中，找到 Conditions(条件列表)。
@@ -927,7 +927,7 @@ Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导�
       - 条件满足类型 设置为 All时，使用 and 连接。
       - 条件满足类型 设置为 Any时，使用 or 连接。
 
-![alt text](image-45.png)
+![alt text](image-45.webp)
 
 - 在 UI的 分支选项按钮上，显示 已读的标记。
   - 在 1、2号 分支节点 的 All Fields中，添加一个 变量条目。
@@ -937,7 +937,7 @@ Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导�
   - 之后，在 游戏的剧情演出中，UI系统的 分支选项按钮，就会根据 是否已读 来改变UI的显示效果了。
     - 分支选项按钮，会自动读取 ConversationResponseButtonVariableIsRead 这个字段的内容值，来知道要读取哪个 全局变量的值。
 
-![alt text](image-46.png)
+![alt text](image-46.webp)
 
 - 测试 剧情演出中的 分支选项。
   - 可以在 示例场景 中，进行测试。
@@ -945,5 +945,5 @@ Dialogue System 自带了 <span style="color: rgb(255, 255, 0);">**按语言导�
   - 可以看到 已读的分支选项的 按钮UI，会显示为灰色。
     - 未读的分支选项的 按钮UI，会显示为白色。
     - UI样式与颜色的修改，可以参考 [UI分支选项](#ui分支选项面板) 的教程。
-    ![alt text](image-47.png)
+    ![alt text](image-47.webp)
   - 当玩家 阅读了 1、2号 分支选项 后，才会出现 3号 分支选项，之后才能够进入后续的 主线剧情。
