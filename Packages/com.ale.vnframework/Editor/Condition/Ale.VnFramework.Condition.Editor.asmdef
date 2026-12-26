@@ -5,6 +5,7 @@
         "Ale.VnFramework.Condition",
         "Ale.Condition.Core",
         "Ale.Condition.Editor",
+        "Ale.Toolkit.Editor",
         "PixelCrushers",
         "DialogueSystem"
     ],

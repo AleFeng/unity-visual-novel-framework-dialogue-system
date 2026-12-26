@@ -9,6 +9,7 @@ using PixelCrushers.DialogueSystem;
 using UnityEditor;
 using UnityEditor.Callbacks;
 using UnityEngine;
+using static Ale.Toolkit.Editor.ToolkitEditorL10n;
 
 namespace Ale.VnFramework.Editor.ConditionSupport
 {
@@ -53,19 +54,19 @@ namespace Ale.VnFramework.Editor.ConditionSupport
             if (existing == null)
             {
                 var proceed = EditorUtility.DisplayDialog(
-                    "生成条件函数登记资产",
-                    $"将创建：\n{DefaultPath}\n\n" +
-                    "Dialogue System 的条件向导只认工程内的 CustomLuaFunctionInfo 资产（它不读 Lua 环境），" +
-                    "有了这份资产，Toolkit 的判定器才会出现在节点的 Conditions ▸ Custom 下拉里。\n\n" +
-                    "创建之后，判定器增减时本资产会在脚本重编译后自动同步，无需再手动点。",
-                    "创建", "取消");
+                    Tr("生成条件函数登记资产"),
+                    Fmt("将创建：\n{0}\n\n" +
+                        "Dialogue System 的条件向导只认工程内的 CustomLuaFunctionInfo 资产（它不读 Lua 环境），" +
+                        "有了这份资产，Toolkit 的判定器才会出现在节点的 Conditions ▸ Custom 下拉里。\n\n" +
+                        "创建之后，判定器增减时本资产会在脚本重编译后自动同步，无需再手动点。", DefaultPath),
+                    Tr("创建"), Tr("取消"));
                 if (!proceed) return;
             }
 
             string report;
             ApplyGeneration(out report);
             Debug.Log($"{LogPrefix} {report}");
-            EditorUtility.DisplayDialog("生成条件函数登记资产", report, "好");
+            EditorUtility.DisplayDialog(Tr("生成条件函数登记资产"), report, Tr("确定"));
         }
 
         /// <summary>
@@ -94,7 +95,7 @@ namespace Ale.VnFramework.Editor.ConditionSupport
             catch (Exception e)
             {
                 // 同步失败不该把编辑器搞崩，也不该拦住这次重编译。
-                Debug.LogWarning($"{LogPrefix} 自动同步条件函数登记资产失败，详见下一条异常日志。");
+                Debug.LogWarning($"{LogPrefix} {Tr("自动同步条件函数登记资产失败，详见下一条异常日志。")}");
                 Debug.LogException(e);
             }
         }
@@ -112,7 +113,8 @@ namespace Ale.VnFramework.Editor.ConditionSupport
 
             var asset = FindAsset();
             bool wrote;
-            string action;
+            // 三种结果各用一整句：拆成词再拼，英文与日文的语序对不上
+            string summary;
 
             if (asset == null)
             {
@@ -123,12 +125,12 @@ namespace Ale.VnFramework.Editor.ConditionSupport
                 AssetDatabase.CreateAsset(asset, DefaultPath);
                 AssetDatabase.SaveAssetIfDirty(asset);
                 wrote = true;
-                action = "已创建";
+                summary = "已创建：登记了 {0} 个判定器 → {1}";
             }
             else if (RecordsEqual(asset.conditionFunctions, records))
             {
                 wrote = false;
-                action = "无变化";
+                summary = "无变化：登记了 {0} 个判定器 → {1}";
             }
             else
             {
@@ -138,27 +140,27 @@ namespace Ale.VnFramework.Editor.ConditionSupport
                 // 每次重编译都可能走到这里：只存自己这一个，不顺手把使用者没保存的资产一起写盘
                 AssetDatabase.SaveAssetIfDirty(asset);
                 wrote = true;
-                action = "已更新";
+                summary = "已更新：登记了 {0} 个判定器 → {1}";
             }
 
-            report = Describe(action, records.Count, notes, AssetDatabase.GetAssetPath(asset));
+            report = Describe(summary, records.Count, notes, AssetDatabase.GetAssetPath(asset));
             return wrote;
         }
 
-        private static string Describe(string action, int count, List<string> notes, string path)
+        private static string Describe(string summary, int count, List<string> notes, string path)
         {
             var sb = new StringBuilder();
-            sb.Append(action).Append("：登记了 ").Append(count).Append(" 个判定器 → ").Append(path);
+            sb.Append(Fmt(summary, count, path));
             if (notes.Count > 0)
             {
-                sb.Append("\n跳过 ").Append(notes.Count).Append(" 个：");
+                sb.Append('\n').Append(Fmt("跳过 {0} 个：", notes.Count));
                 foreach (var n in notes) sb.Append("\n  · ").Append(n);
             }
             if (count > 0)
             {
-                sb.Append("\n\n在节点的 Conditions 里点「...」打开向导 → 选 Custom → ")
-                  .Append(VnConditionNaming.MenuRoot).Append(" 分组。")
-                  .Append("\n⚠️ 向导只在打开时扫一次资产，已经开着的话要关掉重开才看得到变化。");
+                sb.Append("\n\n")
+                  .Append(Fmt("在节点的 Conditions 里点「...」打开向导 → 选 Custom → {0} 分组。", VnConditionNaming.MenuRoot))
+                  .Append('\n').Append(Tr("⚠️ 向导只在打开时扫一次资产，已经开着的话要关掉重开才看得到变化。"));
             }
             return sb.ToString();
         }
@@ -179,7 +181,7 @@ namespace Ale.VnFramework.Editor.ConditionSupport
                 // 与运行时桥同一规则：项目设置里排除的不登记，否则向导能选、运行期却找不到函数
                 if (evaluator != null && VnConditionBridgeSettings.IsExcluded(evaluator.Key, settings))
                 {
-                    notes.Add($"「{evaluator.Key}」按 {VnConditionBridgeSettings.ResourceName} 的排除前缀不登记");
+                    notes.Add(Fmt("「{0}」按 {1} 的排除前缀不登记", evaluator.Key, VnConditionBridgeSettings.ResourceName));
                     continue;
                 }
 
@@ -189,14 +191,18 @@ namespace Ale.VnFramework.Editor.ConditionSupport
                 if (!VnConditionNaming.TryPlan(evaluator, out luaName, out parameterCount, out skipReason))
                 {
                     if (evaluator != null && !string.IsNullOrEmpty(evaluator.Key))
-                        notes.Add($"「{evaluator.Key}」{skipReason}");
+                        notes.Add(Fmt("「{0}」{1}", evaluator.Key,
+                            // 参数超限那条原因带数字，查不了译表，在这里重拼一句
+                            parameterCount > VnConditionNaming.MaxParameterCount
+                                ? Fmt("有 {0} 个参数，超过上限 {1}", parameterCount, VnConditionNaming.MaxParameterCount)
+                                : Tr(skipReason)));
                     continue;
                 }
 
                 string owner;
                 if (claimed.TryGetValue(luaName, out owner))
                 {
-                    notes.Add($"「{evaluator.Key}」与「{owner}」映射出同一个函数名 {luaName}");
+                    notes.Add(Fmt("「{0}」与「{1}」映射出同一个函数名 {2}", evaluator.Key, owner, luaName));
                     continue;
                 }
                 claimed[luaName] = evaluator.Key;
