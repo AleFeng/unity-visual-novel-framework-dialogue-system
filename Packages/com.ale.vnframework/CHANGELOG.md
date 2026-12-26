@@ -15,6 +15,8 @@
 
 - **玩法字段可以每句都回调**：`RegisterGameplaySystem(字段, 回调, true)`，没写该字段传 `null`，写了空值传空字符串，能做出“写空值就停、没写就收起”的玩法。原来的用法不变。
 - **`UnregisterVariableGetter`**：注销已登记的变量取值器。
+- **会话进出事件与结束原因**：`ConversationEntered`、`ConversationCompleted`、`StoryEnded` 与 `LastEndReason`。顺着跨会话链接流过去的也能知道到了哪段、哪段读完了；播完回调里能分清是播完、撞上围栏、被停掉还是被作废。
+- **用函数设会话围栏**：`SetConversationFenceRule`，能写“遇到这几段就停”这类边界。
 
 ### 修复
 

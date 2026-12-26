@@ -157,7 +157,7 @@ namespace Ale.VnFramework
             // 围栏要赶在开播之前架好：首行就在开播的调用里处理。
             // 一次只圈当前这一段：连播的段与段之间由本组件显式推进，把整个列表都圈进去反而会让
             // 段间的跨会话链接无缝流过去、再被队列重播一次。
-            var previousFence = VnStoryManager.Instance.SwapConversationFence(stopAtBoundary ? new[] { conversationNamePlay } : null);
+            var restoreFence = VnStoryManager.Instance.SwapConversationFence(stopAtBoundary ? new[] { conversationNamePlay } : null);
 
             // 开始剧情对话。没播起来时原因已由管理器打过警告，IsPlaying 保持 false，之后仍可再播
             if (!VnStoryManager.Instance.StartVnStory(conversationNamePlay, onFinished, autoStopOnFinished,
@@ -166,7 +166,7 @@ namespace Ale.VnFramework
                 Unsubscribe();
                 // 多半是别处的剧情还在播：围栏是它的，还给它。没有的话只撤掉——
                 // SetConversationFence 会把刚开始的收场当场做完，场上的画面就不是淡出而是瞬间消失了
-                if (DialogueManager.IsConversationActive) VnStoryManager.Instance.SetConversationFence(previousFence);
+                if (DialogueManager.IsConversationActive) restoreFence();
                 else VnStoryManager.Instance.ClearConversationFence();
                 return;
             }
@@ -225,7 +225,7 @@ namespace Ale.VnFramework
         //    ConversationController.Close() 广播里，此时 IsPlaying 还没被 conversationEnded
         //    事件复位，直接播下一段会被 Play 开头那句「已在播放中则不重复播放」静默吞掉；
         //    在 DS 的收尾调用栈里重入开新对话本身也不稳。等一帧两件事一起解决。
-        // 2) 完成回调「自然播完」与「中途被停止」都会触发，框架不区分。所以中止只能由
+        // 2) 完成回调「自然播完」与「中途被停止」都会触发。所以中止只能由
         //    Stop / OnDisable 主动清队列来表达，否则玩家一返回，下一段照样在一帧后开播。
 
         // 待播的各段。非空即表示正在连播。
@@ -257,7 +257,7 @@ namespace Ale.VnFramework
         /// <param name="conversationNamePlays">要依次播放的 剧情对话名称。空项会被跳过；
         /// 只有一段时等价于 <see cref="Play(string, Action, bool, bool)"/>。</param>
         /// <param name="onFinished"><b>整队</b>结束后的回调，只兑现一次。
-        /// <para>⚠️ 与单段一致：自然播完与中途停止（如宿主界面被关闭）<b>都会</b>触发，框架不区分这两者。
+        /// <para>⚠️ 与单段一致：自然播完与中途停止（如宿主界面被关闭）<b>都会</b>触发，用 <see cref="VnStoryManager.LastEndReason"/> 区分。
         /// 队列里有一段没播起来时，整队就此中止，同样触发。</para></param>
         /// <param name="autoStopOnFinished">整队播完后是否自动 <c>StopVnStory</c>（淡出 UI/背景），默认 <c>true</c>。
         /// <para>只作用于最后一段；前面各段一律不收场，好让 UI 与背景留在场上等下一段接手。

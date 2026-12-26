@@ -780,6 +780,22 @@ public class VnStoryManager : ToolkitMonoSingleton<VnStoryManager>
 
 剧本侧还可用 Lua 函数 `BackgroundFadeDuration(duration)` 在对话中改背景淡入淡出时长（非 C# API）。
 
+### 会话进出与结束原因
+
+1.12.0 起。顺着跨会话链接流进下一段时，Dialogue System 不发任何消息；要按“到了哪段、哪段读完了”推进任务、成就或回顾，用这几个：
+
+| 成员 | 说明 |
+|---|---|
+| `event Action<string> ConversationEntered` | 一段会话的第一句播出来之后触发，参数是会话标题。链接流进来的也算，被围栏拦下的不算。 |
+| `event Action<string> ConversationCompleted` | 一段会话走完时触发：流进了下一段、撞上围栏，或整场自然播完。中途被停掉、作废的不触发。 |
+| `event Action<EVnStoryEndReason> StoryEnded` | 整场停妥时触发：对话已停、画面与对话框已淡完、演出资源已清。 |
+| `EVnStoryEndReason LastEndReason { get; }` | 最近一次结束的原因：`Finished` 播完、`Fenced` 撞上围栏、`Stopped` 被停掉、`Aborted` 被作废。在 `StartVnStory` 的播完回调里就能查。 |
+
+- 顺序：自然播完是“播完回调 → `ConversationCompleted` → `StoryEnded`”；被停掉或撞上围栏是“`StoryEnded` → 播完回调”。
+- 连播的段与段之间不触发 `StoryEnded`。连播时开了 `stopAtConversationBoundary`、又真的撞上边界的那几段是各自收场的，各报一次；要等整队播完，用 `PlaySequence` 的回调。
+- `StopVnStory(false)` 只是暂时离开，三个都不触发，回来续播接着算。
+- 事件里可以直接开下一段；事件里抛的异常会被记录，不影响收场。
+
 ### 会话围栏
 
 只播点名的那几段、不跟着跨会话链接流出去。`PlaySequence` 的 `stopAtConversationBoundary`
@@ -788,6 +804,7 @@ public class VnStoryManager : ToolkitMonoSingleton<VnStoryManager>
 | 成员 | 说明 |
 |---|---|
 | `void SetConversationFence(IList<string> conversationNames)` | 设围栏：演出只允许留在这些会话里。传 null 或空集合等同于撤销。 |
+| `void SetConversationFenceRule(Func<string, bool> canPlay)` | 用函数设围栏（1.12.0+）：传入会话标题，返回能不能播。适合“遇到这几段就停”这类名单写不出来的边界。与名单式的二选一，后设的顶掉先设的。每播一句问一次，要快。 |
 | `void ClearConversationFence()` | 撤围栏，恢复「跟着链接一路播下去」的默认行为。 |
 | `bool HasConversationFence { get; }` | 当前是否设了围栏。 |
 | `bool IsOutsideConversationFence(Subtitle subtitle)` | 这一行是否越出围栏。没设围栏时恒为 `false`。 |
@@ -838,7 +855,7 @@ public enum VnStoryPlayer.AutoPlayTiming { Manual, OnStart, OnEnable }
 |---|---|
 | `void Play()` | 用当前 `ConversationName` 播放。可直接绑到 Button 的 OnClick。名称为空时告警并返回。 |
 | `void Play(string conversationNamePlay)` | 播放指定对话，并把名称记进 `ConversationName`。 |
-| `void Play(string conversationNamePlay, Action onFinished, bool autoStopOnFinished = true, bool skipStartEntryConditions = false)` | 播放并登记完成回调与收场方式，四个参数直通 `VnStoryManager.StartVnStory`。没播起来时 `IsPlaying` 保持 `false`、不触发 `onFinished`，可接着再播。<br>⚠️ `onFinished` **自然播完与中途停止都会触发**，框架不区分这两者。<br>**已在播放时告警并忽略**，正在排的连播队列与会话围栏不受影响；要换播先调 `Stop()`，可以紧接着播，不必等淡出。 |
+| `void Play(string conversationNamePlay, Action onFinished, bool autoStopOnFinished = true, bool skipStartEntryConditions = false)` | 播放并登记完成回调与收场方式，四个参数直通 `VnStoryManager.StartVnStory`。没播起来时 `IsPlaying` 保持 `false`、不触发 `onFinished`，可接着再播。<br>⚠️ `onFinished` **自然播完与中途停止都会触发**，在回调里查 `VnStoryManager.Instance.LastEndReason` 区分。<br>**已在播放时告警并忽略**，正在排的连播队列与会话围栏不受影响；要换播先调 `Stop()`，可以紧接着播，不必等淡出。 |
 | `void PlaySequence(IList<string> conversationNamePlays, Action onFinished = null, bool autoStopOnFinished = true, bool skipStartEntryConditions = false, bool stopAtConversationBoundary = false)` | **按顺序连播多段**（1.6.4+）。空项跳过；只有一段时等价于 `Play`，不留下队列状态。已在播放时告警并忽略，同 `Play`。<br>**前 N-1 段不收场**，UI 与背景留在场上等下一段接手；**最后一段透传 `autoStopOnFinished`**，于是连播与单播的收尾表现一致。<br>**段间跨一帧再播下一段**：完成回调跑在 DS 的 `ConversationController.Close()` 广播里，此刻 `IsPlaying` 尚未被 `conversationEnded` 复位，直接接着播会被 `Play` 开头的「已在播放中」守卫**静默吞掉**；在 DS 的收尾调用栈里重入开新对话本身也不稳。<br>`onFinished` 是**整队**的回调，只兑现一次（不是每段一次），同样「播完与被打断都会触发」；队列里有一段没播起来时整队中止、收场，也触发。 |
 | `stopAtConversationBoundary`（上一行的第五个参数，1.6.5+） | 每一段是否**播到会话边界即止**。默认 `false`，跟着跨会话链接一路播下去。传 `true` 则每段开播前给管理器架一道[会话围栏](#会话围栏)，流出这一段就停。围栏一次只圈当前这一段——圈住整个列表反而会让段间的链接无缝流过去、再被队列重播一次。 |
 | `void Stop()` | 停止。**只停由本组件播放的那段**（当前对话名需与 `ConversationName` 一致）。<br>1.6.4 起：**无条件中止连播队列**，且排在其余守卫之前——段间那一帧里 `IsPlaying` 已复位、对话也已结束，守卫会全部早退，不先清队列的话下一段会在一帧后凭空开播。 |

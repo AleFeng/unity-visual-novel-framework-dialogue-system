@@ -384,8 +384,7 @@ namespace Ale.VnFramework
         /// <param name="conversationName">要播放的对话名称。为空则只做淡入、不播对话。</param>
         /// <param name="onFinished">对话<b>播放完成后</b>的回调。
         /// <para>⚠️ 自然播完与中途 <see cref="StopVnStory"/> <b>都会</b>触发——两者都经 Dialogue System
-        /// 同一个 <c>OnConversationEnd</c> 收口，本框架不区分「播完」与「被打断」。
-        /// 需要区分的话，在调用 StopVnStory 前自行置标记。</para>
+        /// 同一个 <c>OnConversationEnd</c> 收口。需要区分的话，在回调里查 <see cref="LastEndReason"/>。</para>
         /// <para>没播起来（返回 <c>false</c>）时<b>不会</b>触发。</para>
         /// <para>⚠️ 自然播完时，回调运行在 <c>ConversationController.Close()</c> 的广播里，此时 Dialogue System
         /// 尚未走完收尾。在回调里直接开下一段对话是可行的（见 <paramref name="autoStopOnFinished"/>），
@@ -511,6 +510,7 @@ namespace Ale.VnFramework
             _isStopping = true;
             _stopEndsConversation = clearAllData;
             _onStopped = onComplete;
+            if (clearAllData && DialogueManager.IsConversationActive && !_isStoppedByFence) LastEndReason = EVnStoryEndReason.Stopped;
 
             // 淡出 背景
             FadeOutBackground();
@@ -566,6 +566,9 @@ namespace Ale.VnFramework
                 ResumeHostMusic();
             }
             ShowHiddenUi();
+
+            // 赶在回调之前：宿主可能在回调里直接开下一段，那时再报就分不清报的是哪一场了
+            if (!DialogueManager.IsConversationActive) RaiseStoryEnded();
 
             // 播完回调放在清场与撤围栏之后：宿主可能在里面直接开下一段，不能再被上面几步误伤
             if (isConversationEnded) HandleStoryConversationFinished();
@@ -632,6 +635,10 @@ namespace Ale.VnFramework
             Backlog.Clear();
 
             ShowHiddenUi();
+
+            _currentConversationTitle = null;
+            if (_isStoryRunning) LastEndReason = EVnStoryEndReason.Aborted;
+            RaiseStoryEnded();
         }
 
         // 隐藏 UI 期间收场：宿主的画布与全屏点击捕获器都要还原，否则下一层界面看不见、第一下点击被吃掉
@@ -747,6 +754,8 @@ namespace Ale.VnFramework
         public virtual void OnConversationStart(Transform actor)
         {
             _hasConversationStarted = true;
+            _isStoryRunning = true;
+            _isStoppedByFence = false;
 
             // 上一段结束时留在场上的演出资源，赶在新一段的首行之前清掉：首行在本消息之后才处理，
             // 新一段的角色 / 背景不会被误清。
@@ -784,8 +793,22 @@ namespace Ale.VnFramework
 
             // 播放完成收尾：触发 StartVnStory 登记的回调，并按需自动收场。
             // 回调里若接着播下一段，清场在新一段的 OnConversationStart 里先做完，新一段的角色 / 背景不受影响。
-            if (_isStoppingConversation) _isFinishDeferred = true;
-            else HandleStoryConversationFinished();
+            if (_isStoppingConversation)
+            {
+                _isFinishDeferred = true;
+                _currentConversationTitle = null;
+                return;
+            }
+
+            // 后面还有台词或选项就结束了，是被别处直接停掉的（没有经过本类）
+            var state = DialogueManager.currentConversationState;
+            bool isFinished = state == null || !state.hasAnyResponses;
+            LastEndReason = isFinished ? EVnStoryEndReason.Finished : EVnStoryEndReason.Stopped;
+            string finishedTitle = isFinished ? _currentConversationTitle : null;
+            _currentConversationTitle = null;
+            HandleStoryConversationFinished();
+            // 放在播完回调之后：在这两个地方接着开下一段都可以，回调先登记的不会被事件里开的顶掉
+            if (finishedTitle != null) RaiseConversationEvent(ConversationCompleted, finishedTitle);
         }
 
         /// <summary>
@@ -866,7 +889,15 @@ namespace Ale.VnFramework
             // 越出会话围栏：拦停，不播这一行（详见 SetConversationFence）
             if (IsOutsideConversationFence(subtitle))
             {
+                string completedTitle = _currentConversationTitle;
+                _currentConversationTitle = null;
+                if (!_isStopping)   // 收场淡出途中流到这里的，原因仍是被停掉
+                {
+                    _isStoppedByFence = true;
+                    LastEndReason = EVnStoryEndReason.Fenced;
+                }
                 StopVnStory();
+                if (completedTitle != null) RaiseConversationEvent(ConversationCompleted, completedTitle);
                 return;
             }
 
@@ -897,6 +928,8 @@ namespace Ale.VnFramework
             var isReadVariable = Field.LookupValue(subtitle.dialogueEntry.fields,
                 conversationResponseButtonVariableIsReadFieldTitle);
             if (isReadVariable != null) OnConversationChoiceSelected(subtitle);
+
+            TrackConversation(subtitle);
         }
 
         /// <summary>
@@ -3832,6 +3865,68 @@ namespace Ale.VnFramework
 #endif
         #endregion
 
+        #region 会话进出与结束原因
+        /// <summary>
+        /// 一段会话的第一句播出来之后触发，参数是会话标题。顺着跨会话链接流进来的也算（Dialogue System 对这种情况不发任何消息）；
+        /// 被会话围栏拦下的那段不算。
+        /// </summary>
+        public event Action<string> ConversationEntered;
+
+        /// <summary>
+        /// 一段会话走完时触发，参数是会话标题：流进了下一段、撞上会话围栏，或整场自然播完。
+        /// 中途被停掉、作废的不触发。整场播完时，在 <see cref="StartVnStory"/> 登记的播完回调之后。
+        /// </summary>
+        public event Action<string> ConversationCompleted;
+
+        /// <summary>
+        /// 整场演出停妥时触发：对话已停、画面与对话框已淡完、演出资源已清。参数是结束原因。
+        /// <para>接着连播的段与段之间不触发；只是暂时离开（<c>StopVnStory(false)</c>，对话还留着）也不触发。
+        /// 登记时选了不自动收场的，等到调用 <see cref="StopVnStory"/> 收场后才触发。</para>
+        /// </summary>
+        public event Action<EVnStoryEndReason> StoryEnded;
+
+        /// <summary>
+        /// 最近一次结束的原因。在 <see cref="StartVnStory"/> 的播完回调里就能查到，用来区分自然播完与被停掉。
+        /// </summary>
+        public EVnStoryEndReason LastEndReason { get; private set; }
+
+        // 正在播的是哪段会话。null = 没有，或刚被停掉。
+        private string _currentConversationTitle;
+        // 有对话开播过、还没有报过 StoryEnded。
+        private bool _isStoryRunning;
+        // 这次收场是撞上围栏引起的，StopVnStory 不要把原因改成“被停掉”。
+        private bool _isStoppedByFence;
+
+        // 会话 ID 变了说明上一段已经走完：跨会话链接是无缝流过去的，不会有结束消息
+        private void TrackConversation(Subtitle subtitle)
+        {
+            var database = DialogueManager.hasInstance ? DialogueManager.masterDatabase : null;
+            var conversation = database != null ? database.GetConversation(subtitle.dialogueEntry.conversationID) : null;
+            if (conversation == null || conversation.Title == _currentConversationTitle) return;
+
+            string completedTitle = _currentConversationTitle;
+            _currentConversationTitle = conversation.Title;
+            if (completedTitle != null) RaiseConversationEvent(ConversationCompleted, completedTitle);
+            // 上面的回调里可能已经停掉或换播了别的
+            if (_currentConversationTitle == conversation.Title) RaiseConversationEvent(ConversationEntered, conversation.Title);
+        }
+
+        private void RaiseStoryEnded()
+        {
+            if (!_isStoryRunning) return;
+            _isStoryRunning = false;
+            _isStoppedByFence = false;
+            RaiseConversationEvent(StoryEnded, LastEndReason);
+        }
+
+        // 宿主回调抛异常不能穿出去：调用点在 Dialogue System 的广播与收场流程里，后半截会因此不执行
+        private void RaiseConversationEvent<T>(Action<T> handlers, T argument)
+        {
+            try { handlers?.Invoke(argument); }
+            catch (Exception e) { Debug.LogException(e, this); }
+        }
+        #endregion
+
         #region 会话围栏
         // Des：
         // Dialogue System 的跨会话链接是无缝穿行的：一段播完会直接流进下一段，
@@ -3844,11 +3939,13 @@ namespace Ale.VnFramework
 
         // 围栏内的会话名。空 = 不设限。
         private readonly HashSet<string> _conversationFence = new HashSet<string>();
+        // 用函数判定的围栏：传入会话标题，返回能不能播。与名单二选一。
+        private Func<string, bool> _conversationFenceRule;
 
         /// <summary>
         /// 当前是否设了会话围栏。
         /// </summary>
-        public bool HasConversationFence => _conversationFence.Count > 0;
+        public bool HasConversationFence => _conversationFence.Count > 0 || _conversationFenceRule != null;
 
         /// <summary>
         /// 设置会话围栏：演出只允许留在这些会话里，跨会话链接流到围栏外时自动停。
@@ -3859,7 +3956,7 @@ namespace Ale.VnFramework
         {
             // 上一次收场的收尾会撤围栏：还没做的话先做完，免得过会儿把新架的这道一起撤掉
             FinishStop();
-            _conversationFence.Clear();
+            ClearConversationFence();
             if (conversationNames == null) return;
             for (int i = 0; i < conversationNames.Count; i++)
             {
@@ -3869,15 +3966,32 @@ namespace Ale.VnFramework
         }
 
         /// <summary>
-        /// 换上新的围栏并返回原来的，供开播失败时还原。
+        /// 用函数设置会话围栏，适合“遇到这几段就停”“播过的不再播”这类名单写不出来的边界。
+        /// 其余与 <see cref="SetConversationFence"/> 相同：流到不许播的会话时自动停，收场时自动撤销，两种围栏后设的顶掉先设的。
         /// </summary>
-        internal string[] SwapConversationFence(IList<string> conversationNames)
+        /// <param name="canPlay">传入会话标题，返回能不能播。每播一句问一次，要快。传 null 等同于撤销。</param>
+        public void SetConversationFenceRule(Func<string, bool> canPlay)
+        {
+            FinishStop();   // 理由同 SetConversationFence
+            ClearConversationFence();
+            _conversationFenceRule = canPlay;
+        }
+
+        /// <summary>
+        /// 换上新的围栏，返回把原来那道装回去的方法，供开播失败时还原。
+        /// </summary>
+        internal Action SwapConversationFence(IList<string> conversationNames)
         {
             FinishStop();   // 同 SetConversationFence：先收完，否则记下的是一道即将被撤掉的旧围栏
-            var previous = new string[_conversationFence.Count];
-            _conversationFence.CopyTo(previous);
+            var previousRule = _conversationFenceRule;
+            var previousNames = new string[_conversationFence.Count];
+            _conversationFence.CopyTo(previousNames);
             SetConversationFence(conversationNames);
-            return previous;
+            return () =>
+            {
+                if (previousRule != null) SetConversationFenceRule(previousRule);
+                else SetConversationFence(previousNames);
+            };
         }
 
         /// <summary>
@@ -3886,6 +4000,7 @@ namespace Ale.VnFramework
         public void ClearConversationFence()
         {
             _conversationFence.Clear();
+            _conversationFenceRule = null;
         }
 
         /// <summary>
@@ -3895,7 +4010,7 @@ namespace Ale.VnFramework
         /// </summary>
         public bool IsOutsideConversationFence(Subtitle subtitle)
         {
-            if (_conversationFence.Count == 0) return false;
+            if (!HasConversationFence) return false;
             if (subtitle == null || subtitle.dialogueEntry == null) return false;
 
             var database = DialogueManager.hasInstance ? DialogueManager.masterDatabase : null;
@@ -3905,7 +4020,9 @@ namespace Ale.VnFramework
             // 查不到会话名时不拦：宁可多播，也别把演出静默掐死在一个查不出所以然的地方。
             if (conversation == null || string.IsNullOrEmpty(conversation.Title)) return false;
 
-            return !_conversationFence.Contains(conversation.Title);
+            return _conversationFenceRule != null
+                ? !_conversationFenceRule(conversation.Title)
+                : !_conversationFence.Contains(conversation.Title);
         }
         #endregion
 
