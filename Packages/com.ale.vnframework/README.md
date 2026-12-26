@@ -426,7 +426,7 @@ Dialogue System 的参数类型只有 Bool / Double / String / 数据库实体�
 纯覆盖又会在「快进打字机倍率 2、档位 3」时**反而变慢**。`Max` 保证单调不减，默认值（30 > 3）下等价于覆盖。
 
 > 快进的两条倍率各管各的：打字机取 `FastForwardTypewriterRate`（默认 30），
-> 其余演出取 `FastForwardRate`（默认 5）。分开是因为快进时台词是唯一需要「一眼扫过」的东西，
+> 其余演出取 `FastForwardRate`（默认 10）。分开是因为快进时台词是唯一需要「一眼扫过」的东西，
 > 而演出跟着 30 倍走只会糊成一片。
 
 ### 全局暂停
@@ -540,8 +540,8 @@ playback.StateChanged += RefreshMyIcons;
 - **已读记录以「会话 ID + 节点 ID」为下标**，每段另存会话标题的校验值。剧本被**整库重导入**
   （Chat Mapper / articy / CSV）让 ID 重编号时，标题对不上的那几段会**被丢弃并告警**，其余保留。
   日常的追加剧情、删节点不受影响——DS 分配节点 ID 用 `max + 1` 且不回收。**会话改名**会丢掉那一段。
-- **按章节动态加载剧情库**时，没加载的章节的已读会原样保留在存档里；但已经播过的章节要**先存档再卸载**，
-  它的已读在 Dialogue System 的 Lua 环境里，卸载时会一起清掉。
+- **按章节动态加载剧情库**时，没加载的章节的已读会原样保留在存档里；但已经播过的章节，它的已读在 Dialogue System 的 Lua 环境里，
+  卸载时会一起清掉。**卸载剧情库之前**先调一次 `ReadHistory.Load(ReadHistory.Encode(), out _)`，把它们收回本包自己的记录。
 - **中途改字速会跳字**，这是 DS 打字循环的行为（`goal = elapsed × cps`，`elapsed` 从行首累计）。
   本包只在行边界写字速，并在进入快进时先把当前行 `Stop()` 掉，正常使用中看不到。
 - **没有 `EventSystem` 时隐藏 UI 会被拒绝**并报错——藏起来之后点不了任何东西，那是软锁。
@@ -762,7 +762,7 @@ public enum VnStoryPlayer.AutoPlayTiming { Manual, OnStart, OnEnable }
 |---|---|
 | `void Play()` | 用当前 `ConversationName` 播放。可直接绑到 Button 的 OnClick。名称为空时告警并返回。 |
 | `void Play(string conversationNamePlay)` | 播放指定对话，并把名称记进 `ConversationName`。 |
-| `void Play(string conversationNamePlay, Action onFinished, bool autoStopOnFinished = true, bool skipStartEntryConditions = false)` | 播放并登记完成回调与收场方式，四个参数直通 `VnStoryManager.StartVnStory`。没播起来时 `IsPlaying` 保持 `false`、不触发 `onFinished`，可接着再播。<br>⚠️ `onFinished` **自然播完与中途停止都会触发**，框架不区分这两者。<br>**已在播放时告警并忽略**，正在排的连播队列与会话围栏不受影响；要换播先调 `Stop()`。 |
+| `void Play(string conversationNamePlay, Action onFinished, bool autoStopOnFinished = true, bool skipStartEntryConditions = false)` | 播放并登记完成回调与收场方式，四个参数直通 `VnStoryManager.StartVnStory`。没播起来时 `IsPlaying` 保持 `false`、不触发 `onFinished`，可接着再播。<br>⚠️ `onFinished` **自然播完与中途停止都会触发**，框架不区分这两者。<br>**已在播放时告警并忽略**，正在排的连播队列与会话围栏不受影响；要换播先调 `Stop()`，可以紧接着播，不必等淡出。 |
 | `void PlaySequence(IList<string> conversationNamePlays, Action onFinished = null, bool autoStopOnFinished = true, bool skipStartEntryConditions = false, bool stopAtConversationBoundary = false)` | **按顺序连播多段**（1.6.4+）。空项跳过；只有一段时等价于 `Play`，不留下队列状态。已在播放时告警并忽略，同 `Play`。<br>**前 N-1 段不收场**，UI 与背景留在场上等下一段接手；**最后一段透传 `autoStopOnFinished`**，于是连播与单播的收尾表现一致。<br>**段间跨一帧再播下一段**：完成回调跑在 DS 的 `ConversationController.Close()` 广播里，此刻 `IsPlaying` 尚未被 `conversationEnded` 复位，直接接着播会被 `Play` 开头的「已在播放中」守卫**静默吞掉**；在 DS 的收尾调用栈里重入开新对话本身也不稳。<br>`onFinished` 是**整队**的回调，只兑现一次（不是每段一次），同样「播完与被打断都会触发」；队列里有一段没播起来时整队中止、收场，也触发。 |
 | `stopAtConversationBoundary`（上一行的第五个参数，1.6.5+） | 每一段是否**播到会话边界即止**。默认 `false`，跟着跨会话链接一路播下去。传 `true` 则每段开播前给管理器架一道[会话围栏](#会话围栏)，流出这一段就停。围栏一次只圈当前这一段——圈住整个列表反而会让段间的链接无缝流过去、再被队列重播一次。 |
 | `void Stop()` | 停止。**只停由本组件播放的那段**（当前对话名需与 `ConversationName` 一致）。<br>1.6.4 起：**无条件中止连播队列**，且排在其余守卫之前——段间那一帧里 `IsPlaying` 已复位、对话也已结束，守卫会全部早退，不先清队列的话下一段会在一帧后凭空开播。 |
@@ -770,7 +770,7 @@ public enum VnStoryPlayer.AutoPlayTiming { Manual, OnStart, OnEnable }
 | `bool IsPlaying { get; private set; }` | 是否正在播放。由 Dialogue System 的 `conversationEnded` 置回 false。 |
 | `bool IsPlayingSequence { get; }` | 是否正在连播（1.6.4+）。整队走完、或被 `Stop()` / `OnDisable` 中止后变 false。 |
 | `UnityEvent OnPlayStarted { get; }` | 只读属性，返回可 `AddListener` 的实例（非泛型 `UnityEvent`）。 |
-| `UnityEvent OnPlayEnded { get; }` | 同上。⚠️ 对话因**任何**原因结束都会触发，不限于本组件调用 `Stop()`。 |
+| `UnityEvent OnPlayEnded { get; }` | 同上。在结束后的下一帧触发，可以在里面直接播下一段。⚠️ 对话因**任何**原因结束都会触发，不限于本组件调用 `Stop()`。 |
 
 ### `VnActorAnimator`
 
@@ -928,7 +928,7 @@ public class VnPlaybackController : MonoBehaviour
     public EVnFastForwardState FastForwardState { get; }
     public bool IsFastForwarding { get; }
     public bool StopOnUnread { get; set; }
-    public float FastForwardRate { get; set; }           // 快进倍率：补间/延时/动画/粒子/语音（默认 5）
+    public float FastForwardRate { get; set; }           // 快进倍率：补间/延时/动画/粒子/语音（默认 10）
     public float FastForwardTypewriterRate { get; set; } // 快进时的打字机倍率（默认 30）
     public float AutoPlayDelay { get; set; }
 
@@ -998,7 +998,7 @@ public sealed class VnReadHistory
 // 纯函数、无 Unity 依赖，可直接单测
 public static class VnReadHistoryCodec
 {
-    public const ushort Version = 1;
+    public const ushort Version = 2;
     public const int MaxCapacity = 100000;
     public static int ByteLengthFor(int capacity);
     public static byte GetStatus(byte[] bits, int index);

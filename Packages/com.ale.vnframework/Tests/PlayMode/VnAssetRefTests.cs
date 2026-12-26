@@ -146,6 +146,23 @@ namespace Ale.VnFramework.Tests
         }
 
         [UnityTest]
+        public IEnumerator BackgroundClearedTwice_DoesNotWipeTheNextStory()
+        {
+            Build(VnTestRig.Line("Background", "bg1"));
+            _rig.Player.Play("A");
+            yield return new WaitForSeconds(0.4f);
+            _rig.Manager.AbortVnStory();
+            yield return new WaitForSeconds(0.1f);
+            _rig.Manager.AbortVnStory();
+            _rig.Player.Play("A");
+            yield return new WaitForSeconds(0.8f);
+
+            Assert.AreSame(_rig.Assets.Available["bg1"], _rig.Background.sprite);
+            Assert.AreEqual(1f, _rig.Background.color.a, 0.001f);
+            Assert.AreEqual(1, _rig.Assets.RefCount("bg1"));
+        }
+
+        [UnityTest]
         public IEnumerator BackgroundLoadedAfterAbort_DoesNotShow()
         {
             Build(VnTestRig.Line("Background", "bg1"));

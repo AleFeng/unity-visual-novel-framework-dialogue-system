@@ -155,6 +155,37 @@ namespace Ale.VnFramework.Tests
         }
 
         [UnityTest]
+        public IEnumerator LeavingTemporarily_KeepsConversationAndFence()
+        {
+            _rig.Manager.SetConversationFence(new[] { "A" });
+            _rig.Manager.StartVnStory("A");
+            yield return new WaitForSeconds(FadeTime);
+            _rig.Manager.StopVnStory(false);
+            _rig.Manager.StopVnStory();   // 宿主物体随后停用，又触发一次普通停止
+            yield return new WaitForSeconds(FadeTime);
+            AssertDialogueBoxGone();
+            Assert.AreEqual("A", VnTestRig.Playing);
+            Assert.IsTrue(_rig.Manager.HasConversationFence);
+
+            _rig.Manager.StartVnStory();
+            yield return new WaitForSeconds(FadeTime);
+            Assert.AreEqual("A", VnTestRig.Playing);
+            Assert.AreEqual(1f, _rig.UiGroup.alpha, 0.001f);
+        }
+
+        [UnityTest]
+        public IEnumerator AbortInFinishedCallback_CancelsStoppedCallback()
+        {
+            bool isStoppedCalled = false;
+            _rig.Manager.StartVnStory("A", () => _rig.Manager.AbortVnStory());
+            yield return new WaitForSeconds(FadeTime);
+            _rig.Manager.StopVnStory(true, () => isStoppedCalled = true);
+            yield return new WaitForSeconds(FadeTime);
+            Assert.IsFalse(isStoppedCalled);
+            Assert.IsFalse(VnTestRig.IsActive);
+        }
+
+        [UnityTest]
         public IEnumerator Sequence_StopsWhenOneSegmentFails()
         {
             int finished = 0;

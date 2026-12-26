@@ -122,11 +122,8 @@ namespace Ale.VnFramework
         public void Play(string conversationNamePlay, Action onFinished, bool autoStopOnFinished = true,
             bool skipStartEntryConditions = false)
         {
-            // 已在播放：拒绝，且不碰正在排的队列与会话围栏
-            if (IsRejectedWhilePlaying(conversationNamePlay)) return;
-
-            // 正夹在连播的两段之间：先中止那一队，否则排在后面的那一段会在一帧后把这次请求顶掉
-            AbortSequence(false);
+            // 正夹在连播的两段之间时先中止那一队，否则排在后面的那一段会在一帧后把这次请求顶掉
+            if (!PrepareToPlay(conversationNamePlay)) return;
             // 也撤掉上一次可能留下的会话围栏——Play 的语义就是「跟着链接一路播下去」。
             if (VnStoryManager.Instance) VnStoryManager.Instance.ClearConversationFence();
 
@@ -171,13 +168,20 @@ namespace Ale.VnFramework
         }
 
         /// <summary>
-        /// 已在播放中则不重复播放。要换播先调 <see cref="Stop"/>。
+        /// 开播前的收拾。已在播放中则拒绝，且不碰正在排的队列与会话围栏；要换播先调 <see cref="Stop"/>。
         /// </summary>
-        private bool IsRejectedWhilePlaying(string requested)
+        /// <returns>是否可以开播。</returns>
+        private bool PrepareToPlay(string requested)
         {
-            if (!IsPlaying) return false;
+            // 上一次收场还在淡出：当场收完。必须赶在登记新队列之前——它会兑现上一段的播完回调，
+            // 晚了会被当成新队列的第一段播完了。这也让 Stop() 之后可以紧接着播下一段。
+            if (VnStoryManager.Instance) VnStoryManager.Instance.FinishStop();
+            // 上面与这里都会回调宿主，宿主可能已经在里面开播了，所以最后才判断
+            if (!IsPlaying) AbortSequence(false);
+            if (!IsPlaying) return true;
+
             Debug.LogWarning($"[VnStoryPlayer] 正在播放 '{conversationName}'，忽略播放 '{requested}' 的请求。要换播请先调 Stop()。", this);
-            return true;
+            return false;
         }
 
         /// <summary>
@@ -233,7 +237,11 @@ namespace Ale.VnFramework
         /// <summary>
         /// 是否正在连播（<see cref="PlaySequence"/> 启动的多段播放尚未走完）。
         /// </summary>
-        public bool IsPlayingSequence => _sequence.Count > 0;
+        public bool IsPlayingSequence => _sequence.Count > 0 && !IsSequenceAborted;
+
+        // 登记这一队时管理器的中止计数。之后又变过，说明 AbortVnStory 把它作废了：不再推进，回调也不兑现。
+        private int _sequenceAbortSerial;
+        private bool IsSequenceAborted => VnStoryManager.Instance && VnStoryManager.Instance.AbortSerial != _sequenceAbortSerial;
 
         /// <summary>
         /// 按顺序连播多段剧情演出。
@@ -257,12 +265,9 @@ namespace Ale.VnFramework
             bool autoStopOnFinished = true, bool skipStartEntryConditions = false,
             bool stopAtConversationBoundary = false)
         {
-            // 已在播放：拒绝，且不碰正在排的队列与会话围栏
-            if (IsRejectedWhilePlaying("连播")) return;
-
             // 先清掉可能正夹在两段之间的上一队，再收集本次的有效段。
             // 顺手滤掉空项：调用方常常从配置表取列表，中间留空行是常态。
-            AbortSequence(false);
+            if (!PrepareToPlay("连播")) return;
             if (conversationNamePlays != null)
             {
                 for (int i = 0; i < conversationNamePlays.Count; i++)
@@ -299,6 +304,7 @@ namespace Ale.VnFramework
             _sequenceOnFinished = onFinished;
             _sequenceAutoStopOnFinished = autoStopOnFinished;
             _sequenceSkipStartEntryConditions = skipStartEntryConditions;
+            if (VnStoryManager.Instance) _sequenceAbortSerial = VnStoryManager.Instance.AbortSerial;
 
             PlaySequenceCurrent();
         }
@@ -365,7 +371,8 @@ namespace Ale.VnFramework
             yield return null;
             _sequenceNextRoutine = null;
 
-            // 这一帧里可能已被 Stop / OnDisable 中止。
+            // 这一帧里可能已被 Stop / OnDisable 中止，或被 AbortVnStory 作废。
+            if (IsSequenceAborted) ClearSequence();
             if (_sequence.Count == 0) yield break;
 
             PlaySequenceCurrent();
@@ -489,7 +496,7 @@ namespace Ale.VnFramework
         /// </summary>
         public UnityEvent OnPlayStarted => onPlayStarted;
         /// <summary>
-        /// 当剧情演出结束时触发。
+        /// 当剧情演出结束时触发（结束后的下一帧）。可以在里面直接播下一段。
         /// </summary>
         public UnityEvent OnPlayEnded => onPlayEnded;
         
@@ -537,7 +544,17 @@ namespace Ale.VnFramework
 
             IsPlaying = false;
             Unsubscribe();
-            onPlayEnded.Invoke();
+            StartCoroutine(PlayEndedRoutine());
+        }
+
+        /// <summary>
+        /// 下一帧再发「播完了」。此刻还在 Dialogue System 的收尾广播里，管理器多半还没轮到收拾这一段：
+        /// 宿主在事件里直接播下一段的话，新对话会当场丢失，或沾上上一段的角色与头像。
+        /// </summary>
+        private IEnumerator PlayEndedRoutine()
+        {
+            yield return null;
+            if (isActiveAndEnabled) onPlayEnded.Invoke();   // 停用时不发，理由见 OnDisable
         }
         #endregion
     }

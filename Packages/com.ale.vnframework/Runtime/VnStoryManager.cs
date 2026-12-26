@@ -119,6 +119,10 @@ namespace Ale.VnFramework
             // 而它的 Awake 里有一句会把 DialogueLua.includeSimStatus 覆写回 Inspector 上的值。
             // 详见 VnReadHistory.EnsureSimStatusEnabled 的说明。
             VnReadHistory.EnsureSimStatusEnabled();
+
+            if (DialogueManager.hasInstance && DialogueManager.instance.gameObject != gameObject)
+                Debug.LogWarning("剧情演出 >> VnStoryManager 没有挂在 Dialogue Manager 所在的物体上，已读记录不会生效：" +
+                                 "Dialogue System 的行准备消息只发给那个物体。请把它们放在同一个物体上。", this);
         }
 
         #region 已读记录
@@ -311,6 +315,8 @@ namespace Ale.VnFramework
         private bool _stopEndsConversation;
         // 收场真正停妥后的回调。
         private Action _onStopped;
+        // AbortVnStory 调过几次。它作废一切登记，还没走完的收尾与播放器的连播队列靠它发现自己已被作废。
+        internal int AbortSerial { get; private set; }
         // 正在由本类主动停对话，期间收到的 OnConversationEnd 先不兑现播完回调（见 StopStoryConversation）。
         private bool _isStoppingConversation;
         // 上面那段期间确实有对话结束，停完后要补兑现。
@@ -436,7 +442,8 @@ namespace Ale.VnFramework
         {
             if (_isStopping)
             {
-                _stopEndsConversation |= clearAllData;
+                // 停不停对话以开始收场的那次为准：先「暂时离开」、宿主物体随后停用又触发一次普通停止是常见顺序，
+                // 对话要留着。这时要彻底停掉请用 AbortVnStory
                 _onStopped += onComplete;
                 return;
             }
@@ -460,14 +467,16 @@ namespace Ale.VnFramework
         }
 
         /// <summary>
-        /// 收场的收尾：淡出走完时执行；淡出途中又开新剧情时由 <see cref="StartVnStory"/> 提前执行。只会执行一次。
+        /// 收场的收尾：淡出走完时执行；淡出途中又开新剧情时由 <see cref="StartVnStory"/> 与
+        /// <see cref="VnStoryPlayer"/> 提前执行。只会执行一次，不在收场时是空操作。
         /// </summary>
-        private void FinishStop()
+        internal void FinishStop()
         {
             if (!_isStopping) return;
             _isStopping = false;
             var onStopped = _onStopped;
             _onStopped = null;
+            int abortSerial = AbortSerial;
 
             // 停止 当前的对话演出。
             bool isConversationEnded = _stopEndsConversation && StopStoryConversation();
@@ -479,7 +488,8 @@ namespace Ale.VnFramework
             // 若在一开始就撤，这半秒里玩家再点几下，后续那些行就成了「没围栏」的
             // 普通行——会被播出来、也会被宿主记进已读与解锁。围栏留到最后一刻，
             // 这段窗口里的行才会继续被 OnConversationLine 挡在门外。
-            ClearConversationFence();
+            // 只是暂时离开（没停对话）时留着，回来续播仍不能流出边界。
+            if (!DialogueManager.IsConversationActive) ClearConversationFence();
             ShowHiddenUi();
 
             // 播完回调放在清场与撤围栏之后：宿主可能在里面直接开下一段，不能再被上面几步误伤
@@ -487,7 +497,10 @@ namespace Ale.VnFramework
 
             // 收场到此为止才算走完。演出黑幕等的就是这一刻——早一步揭幕，
             // 玩家会看见对话框还剩半截透明度浮在下一层界面上。
-            onStopped?.Invoke();
+            if (AbortSerial != abortSerial) return;   // 播完回调里调了 AbortVnStory，一并作废
+            // 宿主回调抛异常不能穿出去：本方法可能正跑在 StartVnStory 里，新剧情会因此开不了
+            try { onStopped?.Invoke(); }
+            catch (Exception e) { Debug.LogException(e, this); }
         }
 
         /// <summary>
@@ -512,6 +525,7 @@ namespace Ale.VnFramework
             _autoStopOnFinished = true;
             _isStopping = false;
             _onStopped = null;
+            AbortSerial++;
 
             // 黑幕转场：停协程（开播 / 收场的回调都不再兑现），揭掉黑幕
             StopScreenMaskRoutine();
@@ -2025,7 +2039,7 @@ namespace Ale.VnFramework
                 if (!headPrefab)
                 {
                     // 加载失败这里**不能**调 UnloadAsset：LoadAsset 在失败路径上既没入缓存也没加计数
-                    // （见其回调里的 `if (!succeeded)` 分支），补一次卸载会把别人的计数扣掉。
+                    // （见 LoadAsset 的回调），补一次卸载会把别人的计数扣掉。
                     Debug.LogWarning($"剧情演出 >> 头像预制体 '{headAssetPrefab}' 加载失败。请检查名称是否正确。");
                     return;
                 }
@@ -2315,6 +2329,9 @@ namespace Ale.VnFramework
         private void ClearAllBackground()
         {
             float delay = backgroundFadeDuration;
+
+            // 上一次清理的延时还没到点：由这一次接手。留着它的话，到点时会把之后新换上的背景一起清掉
+            _tweenClearAllBackground.Kill();
 
             // 先停掉在途的切换协程：否则它会在这里清完之后继续跑，
             // 把刚隐藏的渲染器重新激活、重新贴图，背景「自己又亮回来」。

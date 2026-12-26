@@ -85,6 +85,80 @@ namespace Ale.VnFramework.Tests
         }
 
         [UnityTest]
+        public IEnumerator StopThenPlayAtOnce_Works()
+        {
+            _rig.Player.Play("A", () => _finished++);
+            yield return new WaitForSeconds(0.6f);
+            _rig.Player.Stop();
+            _rig.Player.Play("B");
+            Assert.AreEqual("B", VnTestRig.Playing);
+            Assert.AreEqual(1, _finished);
+
+            yield return new WaitForSeconds(0.8f);
+            Assert.AreEqual("B", VnTestRig.Playing);
+            Assert.AreEqual(1f, _rig.UiGroup.alpha, 0.001f);
+        }
+
+        [UnityTest]
+        public IEnumerator NewSequenceDuringOldFadeOut_DoesNotInheritOldCallback()
+        {
+            int finishedNew = 0;
+            _rig.Player.PlaySequence(new[] { "A", "B" }, () => _finished++);
+            yield return new WaitForSeconds(0.6f);
+            _rig.Player.enabled = false;   // 默认停用即收场，淡出 0.5 秒
+            yield return new WaitForSeconds(0.1f);
+            _rig.Player.enabled = true;
+            _rig.Player.PlaySequence(new[] { "C", "B" }, () => finishedNew++);
+
+            Assert.AreEqual(1, _finished, "旧队的回调归旧队");
+            Assert.AreEqual("C", VnTestRig.Playing);
+            yield return NextSegment();
+            Assert.AreEqual("B", VnTestRig.Playing);
+            yield return NextSegment();
+            Assert.AreEqual(1, finishedNew);
+            Assert.IsFalse(_rig.Player.IsPlaying);
+        }
+
+        [UnityTest]
+        public IEnumerator PlayNextInPlayEndedEvent_Survives([Values] bool isStopped)
+        {
+            bool isChained = false;
+            _rig.Player.OnPlayEnded.AddListener(() =>
+            {
+                if (isChained) return;
+                isChained = true;
+                _rig.Player.Play("B");
+            });
+            _rig.Player.Play("A", () => _finished++);
+            yield return new WaitForSeconds(0.6f);
+            if (isStopped) _rig.Player.Stop();
+            else _rig.Continue();
+            yield return new WaitForSeconds(1.2f);
+
+            Assert.AreEqual("B", VnTestRig.Playing);
+            Assert.AreEqual(1, _finished);
+            Assert.IsTrue(_rig.Player.IsPlaying);
+            Assert.AreEqual(1f, _rig.UiGroup.alpha, 0.001f);
+        }
+
+        [UnityTest]
+        public IEnumerator Aborted_DropsTheRestOfTheQueue([Values] bool isBetweenSegments)
+        {
+            _rig.Player.PlaySequence(new[] { "A", "B" }, () => _finished++);
+            yield return null;
+            if (isBetweenSegments) _rig.Continue();
+            _rig.Manager.AbortVnStory();
+            Assert.IsFalse(_rig.Player.IsPlayingSequence);
+            yield return null;
+            yield return null;
+
+            Assert.IsNull(VnTestRig.Playing);
+            Assert.AreEqual(0, _finished, "作废的回调不兑现");
+            _rig.Player.Play("C");
+            Assert.AreEqual("C", VnTestRig.Playing);
+        }
+
+        [UnityTest]
         public IEnumerator StoppedBetweenSegments_WithdrawsAndCallsBackOnce([Values] bool isDisabled)
         {
             // 宿主在「播完一段」的事件里关界面，正好落在两段之间

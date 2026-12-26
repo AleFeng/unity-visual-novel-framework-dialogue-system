@@ -120,6 +120,18 @@ namespace Ale.VnFramework.Tests
             Assert.IsTrue(IsRead(2, 1));
         }
 
+        [UnityTest]
+        public IEnumerator PlayerLineOnlyOffered_IsUnread()
+        {
+            var a = Lines(1, "A", 2);
+            a.dialogueEntries[2].ActorID = 1;   // 第 2 行是玩家台词，播第 1 行时就会被标成「列出过」
+            Rebuild(a);
+            _rig.Manager.StartVnStory("A");
+            yield return null;
+            Assert.IsTrue(IsRead(1, 1));
+            Assert.IsFalse(IsRead(1, 2));
+        }
+
         [Test]
         public void CorruptedSave_IsTreatedAsUnread()
         {

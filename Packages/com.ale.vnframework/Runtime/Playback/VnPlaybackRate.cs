@@ -8,14 +8,14 @@ namespace Ale.VnFramework
     ///
     /// <para><b>为什么是两条倍率而不是一条。</b>「播放速度」档位按需求只管台词打字机
     /// （见 README 的播放控制章节），而「快进」要管所有演出内容。混成一个数会导致
-    /// 3 档速 + 5 倍快进得到 15 倍，或者反过来让快进把用户选的档位吞掉。所以分开：</para>
+    /// 3 档速 + 10 倍快进得到 30 倍，或者反过来让快进把用户选的档位吞掉。所以分开：</para>
     /// <list type="bullet">
     ///   <item><see cref="Typewriter"/> —— 打字机字速与标点停顿时长。</item>
     ///   <item><see cref="Playback"/> —— 补间、延时、角色动画、粒子、语音。</item>
     /// </list>
     ///
     /// <para><b>快进与档位用 Max 合成而不是相乘</b>（合成在 <see cref="VnStoryManager"/> 侧做）：
-    /// 相乘会让 3 档速用户拿到 15 倍；纯覆盖又会在「快进倍率 2、档位 3」时反而变慢——
+    /// 相乘会让 3 档速用户拿到 30 倍；纯覆盖又会在「快进倍率 2、档位 3」时反而变慢——
     /// 按下快进结果更慢是明显的 bug。Max 保证单调不减。</para>
     /// </summary>
     public static class VnPlaybackRate
@@ -69,7 +69,7 @@ namespace Ale.VnFramework
         }
 
         // 本工程关闭了 Reload Domain，静态字段会跨播放会话存活。
-        // 若上一次退出播放时正处于快进（倍率 5），下一次进入播放时所有补间会以 5 倍速跑完，
+        // 若上一次退出播放时正处于快进，下一次进入播放时所有补间仍以快进的倍速跑完，
         // 而界面上没有任何「快进中」的提示——与 VnStoryAudio.ResetStatics 防的是同一类问题。
         // 事件也必须清：订阅者是上一次运行的对象，已经不存在了。
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

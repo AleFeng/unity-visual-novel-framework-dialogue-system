@@ -81,7 +81,9 @@ namespace Ale.VnFramework
         #region 查询
 
         /// <summary>
-        /// 该节点是否**从未出现过**。「新对话停止」的判据。
+        /// 该节点是否**从未显示过**。「新对话停止」的判据。
+        /// <para>只在选项菜单里列出过、没被选中的（<c>WasOffered</c>）算未读：Dialogue System 播到上一行时
+        /// 就会给后面的玩家台词打上这个标记，算作已读的话快进会冲过没读过的玩家台词。</para>
         ///
         /// <para><c>id == 0</c> 是会话的 START 结构节点，不是一句台词，恒返回 false——
         /// 否则每段对话刚开始就会被判成「遇到新内容」。</para>
@@ -91,7 +93,7 @@ namespace Ale.VnFramework
             if (entry == null || entry.id == 0) return false;
             // 快进是在行准备阶段来问的，可能早于管理器收到同一条消息，先确保存档里的状态已经推进 Lua
             HydrateConversation(entry.conversationID);
-            return DialogueLua.GetSimStatus(entry) == DialogueLua.Untouched;
+            return DialogueLua.GetSimStatus(entry) != DialogueLua.WasDisplayed;
         }
 
         #endregion
