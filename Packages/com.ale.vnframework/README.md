@@ -239,6 +239,7 @@ public sealed class MyAudioBackend : IVnAudioBackend
 - 剧情没有配背景音乐时，场景音乐不受影响；环境音不算。剧情中途把音乐停掉是要静音，场景音乐不会冒出来。
 - 连播的段与段之间不恢复；`StopVnStory(false)` 只是暂时离开，也不恢复。`AbortVnStory` 与管理器被销毁时会恢复。
 - 内置的 Fs 后端已经实现（`AudioManager.PauseBGM` / `ResumeBGM`）。不实现的后端行为不变，也不告警。
+  Fs 0.15.8 之后的版本会先淡出再停、恢复时淡入，时长是 `AudioManager` 上的 `Bgm Fade Duration`（默认 1 秒）；0.15.8 及更早的是当场停住、当场响起。
 - 让剧情与场景**共用一条音乐通道**的宿主不需要它，那种做法里剧情的音乐本来就会顶掉场景的。
 
 #### 内置的 Fs GameFramework 后端
