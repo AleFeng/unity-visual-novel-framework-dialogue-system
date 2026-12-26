@@ -32,7 +32,7 @@ namespace Ale.VnFramework.Tests
         private static FieldInfo Field(string name)
             => typeof(VnPlaybackController).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
 
-        // 测试环境的对话 UI 是假的，点不了「继续」，故看「还有没有人盯着这一行」
+        // 有没有人盯着当前这一行、到点替玩家点继续
         private bool IsWatchingLine => Field("_advanceRoutine").GetValue(_playback) != null;
 
         [UnityTest]
@@ -47,10 +47,12 @@ namespace Ale.VnFramework.Tests
             Assert.IsTrue(_rig.Manager.IsLoadingAssets);
             Assert.IsTrue(IsWatchingLine, "资源还在加载，应继续等");
 
+            Assert.AreEqual(1, _rig.Manager.Backlog.Entries.Count);
+
             _rig.Assets.CompletePending();
             yield return null;
             yield return null;
-            Assert.IsFalse(IsWatchingLine, "加载完应当推进");
+            Assert.AreEqual(2, _rig.Manager.Backlog.Entries.Count, "加载完应当推进");
         }
 
         [UnityTest]

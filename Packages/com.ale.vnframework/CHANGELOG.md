@@ -24,6 +24,9 @@
   条数上限在 Inspector 配（默认 200）。连播与前后几段剧情之间保留，读档、开新游戏与 `AbortVnStory` 时清空，不写进存档。
 - **对话历史面板** `VnBacklogPanel` / `VnBacklogItem`：滚动回看、重听语音，打开期间剧情整体暂停，关闭后从原处接着播。
   `EVnPlaybackButtonKind` 新增 `Backlog`（加在末尾，已有预制体不受影响）。样例的对话界面加了面板、按钮与图标。
+- **跳到下一个选项**：`VnPlaybackController.SkipToNextChoice()` / `CancelSkip()` / `IsSkipping`。点一下，每帧推进一句，直到弹出选项、本段对话结束，
+  或（「新对话停止」开着时）遇到没读过的台词。脚本、变量与玩法回调照常执行，舞台、背景音乐与环境音逐句更新，途中不放音效与语音。
+  `EVnPlaybackButtonKind` 新增 `SkipToChoice`（加在末尾），样例的按钮条加了按钮与图标。
 
 ### 变更
 
@@ -35,6 +38,7 @@
 - **剧情没停就切场景，声音会留下**：`VnStoryManager` 被销毁时，排着的延迟语音与音效照样会响，背景音乐也一直放着没人停。现在销毁时一并停掉。
 - **别的播放器播不起来，会连累正在播的剧情**：甲带边界在播时乙请求播放（Dialogue System 默认不打断，乙必定失败），甲的会话围栏会被撤掉或换成乙的，
   于是甲越过边界流进下一段，或提前停下；乙是多段连播时，甲的画面还会被整个淡出。现在乙失败后甲不受任何影响。
+- **自己实现 `IDialogueUI` 的宿主，自动播放与快进不会推进**：以前只认 Dialogue System 的 `AbstractDialogueUI`。现在别的对话 UI 直接通知 Dialogue System 继续。
 
 ## [1.9.0] - 2026-12-26
 

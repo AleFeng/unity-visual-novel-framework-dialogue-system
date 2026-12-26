@@ -3261,6 +3261,8 @@ namespace Ale.VnFramework
             // 停止 上个对话行播放的 音效与语音
             // 不再播放。避免 大量音频叠加播放。影响演出效果。
             ClearAllSfx();
+            // 跳到下一个选项的途中每帧一句，音效与语音会叠成噪音，不放
+            if (Playback && Playback.IsSkipping) return;
             // 音效
             for (int i = 0; i < audioSfxFieldTitle.Length; i++)
             {

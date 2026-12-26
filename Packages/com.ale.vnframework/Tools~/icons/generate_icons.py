@@ -154,6 +154,16 @@ def shape_speed(n):
     return m
 
 
+def shape_skip():
+    """跳到下一个选项：两个右向三角加一道竖杠（⏭）。"""
+    m = new_mask()
+    d = ImageDraw.Draw(m)
+    d.polygon([(96, 126), (96, 386), (206, 256)], fill=255)
+    d.polygon([(220, 126), (220, 386), (330, 256)], fill=255)
+    d.rounded_rectangle([352, 126, 392, 386], radius=8, fill=255)
+    return m
+
+
 def shape_log():
     """对话历史：三行「圆点 + 横条」的列表。"""
     m = new_mask()
@@ -194,6 +204,7 @@ ICONS = [
     ("T_VnCtrl_Speed1", lambda: shape_speed(1)),
     ("T_VnCtrl_Speed2", lambda: shape_speed(2)),
     ("T_VnCtrl_Speed3", lambda: shape_speed(3)),
+    ("T_VnCtrl_Skip", shape_skip),
     ("T_VnCtrl_Log", shape_log),
 ]
 

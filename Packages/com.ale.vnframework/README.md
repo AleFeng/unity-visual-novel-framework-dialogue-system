@@ -412,19 +412,20 @@ Dialogue System 的参数类型只有 Bool / Double / String / 数据库实体�
 
 ## 播放控制
 
-文字冒险游戏右下角那排按钮：**自动播放、播放速度、快进、新对话停止、隐藏 UI、对话历史**。
+文字冒险游戏右下角那排按钮：**自动播放、播放速度、快进、跳到下一个选项、新对话停止、隐藏 UI、对话历史**。
 核心是 `VnPlaybackController`，与 `VnStoryManager` 挂在同一个物体上；按钮用 `VnPlaybackButton`。
 
 样例里已经接好了（`DialogueUI_Main` 预制体右下角），导入 Sample 进 Play 即可直接用。
 
-### 六个功能
+### 七个功能
 
 | 功能 | 默认 | 行为 |
 | --- | --- | --- |
 | 自动播放 | **关** | 开启后，一句台词「演完」自动进下一句。演完 = 打字机显示完 **且**（若配了语音）语音播完，再等一个可配的停留时长（默认 1 秒）。 |
 | 播放速度 | **1x** | 点一下在 1x → 2x → 3x → 1x 之间循环。**只影响台词打字机**（字速与标点停顿）。 |
 | 快进 | — | **长按**进入、松开退出。倍率**分两条**、各自可配：打字机默认 **30x**，补间 / 延时 / 角色 Animator / 粒子 / 语音默认 **10x**。 |
-| 新对话停止 | **开** | 快进中遇到**从未出现过**的对话节点时中止快进。 |
+| 跳到下一个选项 | — | 点一下，每帧推进一句，直到弹出选项、本段对话结束，或（「新对话停止」开着时）遇到没读过的台词。再点一次取消。 |
+| 新对话停止 | **开** | 快进与跳过中遇到**从未出现过**的对话节点时中止快进。 |
 | 隐藏 UI | — | 点一下藏起全部界面，再点屏幕任意位置恢复。 |
 | 对话历史 | — | 打开历史面板回看台词、重听语音，剧情暂停在原处；关闭后接着播。见[对话历史](#对话历史)。 |
 
@@ -443,6 +444,10 @@ Dialogue System 的参数类型只有 Bool / Double / String / 数据库实体�
 > 快进的两条倍率各管各的：打字机取 `FastForwardTypewriterRate`（默认 30），
 > 其余演出取 `FastForwardRate`（默认 10）。分开是因为快进时台词是唯一需要「一眼扫过」的东西，
 > 而演出跟着 30 倍走只会糊成一片。
+
+**跳到下一个选项是快进的一种**：期间 `IsFastForwarding` 与 `IsSkipping` 都为 true，凡是会停掉快进的（弹出选项、对话结束、
+剧情暂停、隐藏 UI）都会停掉它。途中每一句照常走完——脚本、变量、`RegisterGameplaySystem` 的回调都执行，舞台、背景音乐与环境音逐句更新，
+停下时就是那一句该有的样子；只有**音效与语音不放**。资源还在加载时会等，没进过内存的长剧情因此会慢一些。
 
 ### 全局暂停
 
@@ -552,6 +557,7 @@ playback.CycleSpeedTier();
 playback.ToggleStopOnUnread();
 playback.BeginFastForward();   // 按下时
 playback.EndFastForward();     // 松开时（务必成对，否则倍率会一直卡住）
+playback.SkipToNextChoice();   // 跳到下一个选项；CancelSkip() 取消
 playback.StateChanged += RefreshMyIcons;
 ```
 
@@ -971,6 +977,7 @@ public class VnPlaybackController : MonoBehaviour
     public EVnPlaybackSpeedTier SpeedTier { get; set; }
     public EVnFastForwardState FastForwardState { get; }
     public bool IsFastForwarding { get; }
+    public bool IsSkipping { get; }                      // 正在跳到下一个选项，此时 IsFastForwarding 也为 true
     public bool StopOnUnread { get; set; }
     public float FastForwardRate { get; set; }           // 快进倍率：补间/延时/动画/粒子/语音（默认 10）
     public float FastForwardTypewriterRate { get; set; } // 快进时的打字机倍率（默认 30）
@@ -985,6 +992,8 @@ public class VnPlaybackController : MonoBehaviour
     public void BeginFastForward();            // 按下
     public void EndFastForward();              // 松开。务必与 Begin 成对
     public void ForceStopFastForward();
+    public void SkipToNextChoice();            // 不用按住，每帧一句。没有对话、选项已弹出、暂停或隐藏 UI 时不响应
+    public void CancelSkip();
 
     public VnPlaybackSettingsData GetSettings();
     public void ApplySettings(VnPlaybackSettingsData data);   // 不触发 StateChanged
@@ -1074,7 +1083,7 @@ protected virtual void OnConversationChoiceSelected(Subtitle subtitle); // 分�
 ### `VnPlaybackButton` / `VnUiHider`
 
 ```csharp
-public enum EVnPlaybackButtonKind { AutoPlay, SpeedTier, FastForward, StopOnUnread, HideUi }
+public enum EVnPlaybackButtonKind { AutoPlay, SpeedTier, FastForward, StopOnUnread, HideUi, Backlog, SkipToChoice }
 
 // 挂在按钮物体上，按 kind 自动接控制器并切换开 / 关两张图。
 // 走 EventSystem 的指针事件，与输入后端无关；快进是长按，其余是点击。

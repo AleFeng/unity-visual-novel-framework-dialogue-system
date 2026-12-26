@@ -82,6 +82,8 @@ namespace Ale.VnFramework
         private bool _autoPlay;
         private EVnPlaybackSpeedTier _speedTier;
         private EVnFastForwardState _fastForwardState;
+        // 正在跳到下一个选项。它是快进的一种：状态同样是 Active，只是不用按住、每帧推进一句。快进一停就跟着清掉
+        private bool _isSkipping;
         private bool _stopOnUnread;
 
         private Coroutine _advanceRoutine;
@@ -121,6 +123,9 @@ namespace Ale.VnFramework
 
         /// <summary>快进是否正在生效（<see cref="EVnFastForwardState.Active"/>）。</summary>
         public bool IsFastForwarding => _fastForwardState == EVnFastForwardState.Active;
+
+        /// <summary>是否正在跳到下一个选项（<see cref="SkipToNextChoice"/>）。期间 <see cref="IsFastForwarding"/> 也为 true。</summary>
+        public bool IsSkipping => _isSkipping;
 
         /// <summary>新对话停止开关。默认开启。</summary>
         public bool StopOnUnread
@@ -269,6 +274,13 @@ namespace Ale.VnFramework
         public void BeginFastForward()
         {
             if (_isStoryPaused) return;
+            if (_isSkipping)
+            {
+                // 跳过途中按住快进：改由手控制，松开即停
+                _isSkipping = false;
+                RefreshAdvanceWatcher();
+                RaiseStateChanged();
+            }
             if (_fastForwardState == EVnFastForwardState.Active) return;
             SetFastForwardState(EVnFastForwardState.Active);
         }
@@ -282,6 +294,35 @@ namespace Ale.VnFramework
 
         /// <summary>强制收回快进（对话结束、弹出菜单、组件禁用等）。</summary>
         public void ForceStopFastForward() => EndFastForward();
+
+        /// <summary>
+        /// 跳到下一个选项：不用按住，每帧推进一句，直到弹出选项、本段对话结束，
+        /// 或（<see cref="StopOnUnread"/> 开着时）遇到没读过的台词。
+        ///
+        /// <para>途中每一句照常走完：脚本、变量、玩法回调都会执行，舞台、背景音乐与环境音逐句更新，
+        /// 停下时就是那一句该有的样子；只有音效与语音不放，每帧一句会叠成噪音。</para>
+        /// <para>没有对话在进行、选项已经弹出、界面隐藏或剧情暂停中时不响应。</para>
+        /// </summary>
+        public void SkipToNextChoice()
+        {
+            if (_isSkipping || _isStoryPaused || _isUiHidden || _isResponseMenuOpen) return;
+            if (!isActiveAndEnabled || !DialogueManager.isConversationActive) return;
+
+            _isSkipping = true;
+            if (_fastForwardState != EVnFastForwardState.Active)
+            {
+                SetFastForwardState(EVnFastForwardState.Active);
+                return;
+            }
+            RefreshAdvanceWatcher();
+            RaiseStateChanged();
+        }
+
+        /// <summary>取消跳过，停在当前这一句。没在跳过时什么都不做。</summary>
+        public void CancelSkip()
+        {
+            if (_isSkipping) EndFastForward();
+        }
 
         #endregion
 
@@ -326,6 +367,7 @@ namespace Ale.VnFramework
 
             // 快进态不进存档：它是「按住」这个瞬时动作的产物，读档时必须回到未按住。
             _fastForwardState = EVnFastForwardState.Off;
+            _isSkipping = false;
 
             ApplyRate();
             RefreshAdvanceWatcher();
@@ -341,6 +383,7 @@ namespace Ale.VnFramework
             _speedTier = defaultSpeedTier;
             _stopOnUnread = stopOnUnreadDefaultOn;
             _fastForwardState = EVnFastForwardState.Off;
+            _isSkipping = false;
 
             ApplyRate();
             RefreshAdvanceWatcher();
@@ -381,6 +424,7 @@ namespace Ale.VnFramework
         {
             if (_fastForwardState == state) return;
             _fastForwardState = state;
+            if (state != EVnFastForwardState.Active) _isSkipping = false;
 
             ApplyRate();
 
@@ -459,7 +503,10 @@ namespace Ale.VnFramework
 
             // 中止快进。注意是 Suppressed 而不是 Off：按钮多半还按着，
             // 置 Off 的话下一帧的按住状态会让它立刻恢复，表现为在每个未读行抖动式地一停一走。
+            bool wasSkipping = _isSkipping;
             SetFastForwardState(EVnFastForwardState.Suppressed);
+            // 跳过是点一下触发的，没有人按着，不必等松手
+            if (wasSkipping) SetFastForwardState(EVnFastForwardState.Off);
         }
 
         // 一行准备就绪、即将显示。注意此刻打字机**还没起播**，见 CorAutoAdvance 的宽限窗说明。
@@ -537,6 +584,15 @@ namespace Ale.VnFramework
             var manager = VnStoryManager.Instance;
             if (!manager) yield break;
 
+            // 跳过：不等打字机、语音与停留时长，下一帧就推进。先让出一帧——本协程是在 DS 准备这一行的途中拉起的
+            if (_isSkipping)
+            {
+                do yield return null;
+                while (!CanAdvanceNow(manager));
+                Advance();
+                yield break;
+            }
+
             // ① 等打字机起播并结束
             float graceEnd = Time.time + Mathf.Max(0f, typewriterStartGrace);
             bool seenPlaying = false;
@@ -575,9 +631,17 @@ namespace Ale.VnFramework
             }
 
             // ④ 推进
+            Advance();
+        }
+
+        // 替玩家点一次继续
+        private void Advance()
+        {
             _advanceRoutine = null;
             var ui = DialogueManager.standardDialogueUI as AbstractDialogueUI;
             if (ui != null) ui.OnContinueConversation();
+            // 宿主自己实现的对话 UI 没有这个方法，直接通知 Dialogue System
+            else DialogueManager.instance.BroadcastMessage(DialogueSystemMessages.OnConversationContinueAll, SendMessageOptions.DontRequireReceiver);
         }
 
         // 现在可以推进吗。任何一条不满足都只是「再等等」，不是错误。

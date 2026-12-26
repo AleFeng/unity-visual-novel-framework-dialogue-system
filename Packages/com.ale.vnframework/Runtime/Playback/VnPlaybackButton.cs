@@ -19,6 +19,8 @@ namespace Ale.VnFramework
         HideUi,
         /// <summary>打开对话历史面板。</summary>
         Backlog,
+        /// <summary>跳到下一个选项。途中再点一次取消。</summary>
+        SkipToChoice,
     }
 
     /// <summary>
@@ -188,6 +190,12 @@ namespace Ale.VnFramework
                     if (hider) hider.Hide();
                     else Debug.LogWarning("剧情演出 >> 隐藏UI 按钮没有找到 VnUiHider 组件，请把它挂到 VnStoryManager 上。");
                     break;
+                case EVnPlaybackButtonKind.SkipToChoice:
+                    var controller = Controller;
+                    if (!controller) break;
+                    if (controller.IsSkipping) controller.CancelSkip();
+                    else controller.SkipToNextChoice();
+                    break;
                 case EVnPlaybackButtonKind.Backlog:
                     if (backlogPanel) backlogPanel.Open();
                     else Debug.LogWarning("剧情演出 >> 对话历史按钮没有指定 Backlog Panel。", this);
@@ -237,7 +245,12 @@ namespace Ale.VnFramework
 
                 case EVnPlaybackButtonKind.FastForward:
                     // Suppressed 显示为关闭态：它确实已经不生效了，亮着会骗人。
-                    Apply(c.FastForwardState == EVnFastForwardState.Active);
+                    // 跳过期间状态也是 Active，但亮的该是跳过那个按钮。
+                    Apply(c.IsFastForwarding && !c.IsSkipping);
+                    break;
+
+                case EVnPlaybackButtonKind.SkipToChoice:
+                    Apply(c.IsSkipping);
                     break;
 
                 case EVnPlaybackButtonKind.StopOnUnread:
