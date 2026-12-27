@@ -115,3 +115,6 @@ InitTestScene*.unity*
 # Custom user ignore rules
 /[Aa]ssets/[Pp]luginsIgnore/*
 /[Aa]ssets/[Pp]luginsIgnore.meta
+
+# 开发计划书、归档等内部文档只留在本机（包的使用文档在 Packages/com.ale.vnframework/Docs~，不受影响）
+/Docs/
