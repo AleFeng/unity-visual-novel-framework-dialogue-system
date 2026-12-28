@@ -125,6 +125,87 @@ namespace Ale.VnFramework.Tests
         }
 
         [UnityTest]
+        public IEnumerator Actor_FadesInOverItsDuration_ThenStaysShown(
+            [Values("没写", "smile", "", "写错的")] string anim, [Values(1f, 4f)] float rate)
+        {
+            const float duration = 0.8f;
+            FakeAnimator.AddActor(_hero, out var prefab);
+            prefab.StateInitList = new[] { "idle" };
+            prefab.FadeDuration = duration;
+            Build(VnTestRig.Line(),
+                anim == "没写" ? VnTestRig.Line("Actor1Prefab", "hero") : VnTestRig.Line("Actor1Prefab", "hero", "Actor1Anim", anim),
+                VnTestRig.Line("Actor1Prefab", "hero"));
+            yield return null;
+            _rig.Manager.SetPlaybackRate(rate, rate);
+            _rig.Continue();
+
+            var animator = Hero().GetComponent<FakeAnimator>();
+            Assert.AreEqual(0f, animator.Alpha);
+            while (!animator.IsInitComplete) yield return null;
+            float start = Time.unscaledTime, alpha = 0f;
+            int steps = 0;
+            while (alpha < 1f && Time.unscaledTime - start < 2f)
+            {
+                Assert.That(animator.Alpha, Is.GreaterThanOrEqualTo(alpha));
+                alpha = animator.Alpha;
+                if (alpha > 0f && alpha < 1f) steps++;
+                if (alpha < 1f) yield return null;
+            }
+            Assert.Greater(steps, 2, "应当看得到淡入的过程");
+            Assert.AreEqual(duration / rate, Time.unscaledTime - start, 0.1f);
+
+            _rig.Continue();   // 同一个角色换下一句：不重新淡入
+            for (float t = 0f; t < 0.2f; t += Time.deltaTime)
+            {
+                Assert.AreEqual(1f, animator.Alpha);
+                yield return null;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ActorRemovedInTheFrameItAppears_NeverPopsUp([Values("普通", "带粒子", "带粒子且自动初始化", "初始化时显示")] string kind)
+        {
+            var actor = FakeAnimator.AddActor(_hero, out var prefab);
+            prefab.StateInitList = new[] { "idle" };
+            prefab.IsDisplayOnInit = kind == "初始化时显示";
+            bool hasParticles = kind.StartsWith("带粒子");
+            if (kind == "带粒子且自动初始化")
+                typeof(VnActorAnimator).GetField("autoInit", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(actor, true);
+            if (hasParticles)
+            {
+                var particles = _hero.AddComponent<ParticleSystem>();
+                var main = particles.main;
+                main.startLifetime = 0.5f;
+                typeof(VnActorAnimator).GetField("particleSystemRoot", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(actor, particles);
+            }
+            Build(VnTestRig.Line(), VnTestRig.Line("Actor1Prefab", "hero"), VnTestRig.Line("Actor1Prefab", ""));
+            yield return null;
+            _rig.Continue();
+            var hero = Hero();
+            var animator = hero.GetComponent<FakeAnimator>();
+            Assert.IsTrue(hero.activeSelf);
+            Assert.IsFalse(animator.IsInitComplete, "还没初始化完，才是要测的情形");
+            _rig.Continue();
+
+            float start = Time.time, alpha = animator.Alpha;
+            Assert.AreEqual(kind == "初始化时显示" ? 1f : 0f, alpha);
+            int steps = 0;
+            yield return null;
+            while (hero && Time.time - start < 2f)
+            {
+                Assert.That(animator.Alpha, Is.LessThanOrEqualTo(alpha), "退场的角色又冒出来了");
+                alpha = animator.Alpha;
+                if (alpha > 0f && alpha < 1f) steps++;
+                yield return null;
+            }
+            Assert.IsFalse(hero, "应当已经销毁");
+            Assert.Less(alpha, 0.25f, "没淡完就消失了");
+            if (kind == "初始化时显示") Assert.Greater(steps, 2, "应当看得到淡出的过程");
+            if (hasParticles) Assert.AreEqual(0.5f, Time.time - start, 0.15f, "粒子播完才销毁");
+            Assert.AreEqual(0, _rig.Assets.RefCount("hero"));
+        }
+
+        [UnityTest]
         public IEnumerator SameBgmOnEveryLine_IsPlayedOnce()
         {
             Build(VnTestRig.Line("AudioBGM1", "bgm1"), VnTestRig.Line("AudioBGM1", "bgm1"), VnTestRig.Line(),

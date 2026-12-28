@@ -134,11 +134,9 @@ namespace Ale.VnFramework
             // 一次性订阅：立刻退订，避免同槽位反复 Init 时委托堆积
             animator.OnInitComplete -= OnAnimatorInitComplete;
 
-            // 先切状态、后淡入。⚠️ 这两步的顺序不能调换，否则角色会在初始化完成的同一调用栈里被淡出隐藏：
-            // 差集切换移除旧状态时，AnimatorBase.RemoveAnimState 会把渲染器引用计数减到 0 并就地
-            // FadeAnimator(false)；若淡入排在前面，它会被这次淡出 Complete() 掉，收尾 alpha 恒为 0。
-            // 目标状态为空数组（剧情行未配置动画）时必然踩中——实测 alpha 归零、角色整行对话不可见。
-            // 反过来把淡入放在最后，它会 Complete() 掉切换过程中产生的中间态淡出并稳定收在 alpha=1。
+            // 先切状态、后淡入，⚠️ 顺序不能调换：移除旧状态时，没有状态在用的渲染器会开始淡出。
+            // 淡入排在前面会被它打断，角色最后看不见（同槽位重复 Init、新状态为空时必中）；
+            // 排在后面则打断它，从当时的透明度淡回 1。
             //
             // 切换用差集而非「全清再重放」：首次初始化时 AnimatorBase.Start 已按同一组应用过，
             // 这里两个循环都空转；同槽位重复 Init 时，同名循环动画不会被重头拉起、不会跳帧。
@@ -147,6 +145,7 @@ namespace Ale.VnFramework
 
             // 淡入显示。无条件调用：目标状态为空、或状态名在动画数据表里查不到时，
             // AddAnimState 不会淡入任何东西，只有这一行能保证角色最终可见。
+            // 上面已经在淡入的，这一次照它走完；动画系统 2.18.0 之前会直接跳到全显，看不到淡入。
             animator.FadeAnimator(true);
 
             MarkActorReady();
@@ -221,6 +220,10 @@ namespace Ale.VnFramework
                 return;
             }
             
+            // 刚激活、动画播放器还没初始化完就退场：不退订的话，下一帧又会把它淡入。自动初始化也别再跑
+            autoInit = false;
+            if (actorAnimator) actorAnimator.OnInitComplete -= OnAnimatorInitComplete;
+
             // 开始退场后管理器就不再记着本对象，倍率变化改由自己跟随：等待用的延时跟着快进缩短，淡出不跟就会没淡完便消失
             VnPlaybackRate.PlaybackChanged += OnVnPlaybackRateChanged;
 

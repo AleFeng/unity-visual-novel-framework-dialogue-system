@@ -169,6 +169,8 @@ namespace Ale.VnFramework.Tests
     internal sealed class FakeAnimator : AnimatorBase
     {
         public float Alpha = 1f;
+        public float FadeDuration { set => animFadeDuration = value; }
+        public bool IsDisplayOnInit { set => isDisplayOnInit = value; }
         /// <summary>起播过的动画名，按时间顺序。</summary>
         public readonly List<string> Played = new List<string>();
 

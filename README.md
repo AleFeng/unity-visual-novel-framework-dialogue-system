@@ -106,6 +106,7 @@ Dialogue System 把「说什么、跳到哪」解决得很好，但「这句话�
 - 通用底层 [`com.ale.toolkit`](https://github.com/AleFeng/unity-ale-toolkit) **≥ 2.9.0** 与动画系统
   [`com.ale.animsimulatorsystem`](https://github.com/AleFeng/unity-ale-anim-simulator) **≥ 2.12.0**，均需**先装**。
   - toolkit 2.9.0 之前没有 `ToolkitTweenHandle.Pause` / `SetSpeed`、动画系统 2.12.0 之前没有 `AnimatorBase.PlaybackRate`，本插件会编译不过。
+  - 动画系统 **2.18.0 起角色进场才有淡入**，更早的版本照常工作，只是角色直接出现。
 - TextMeshPro / Unity Localization / Addressables 通过编译宏**可选**启用（见[可选宏开关](#-可选宏开关)）。
 
 ## 📦 安装
