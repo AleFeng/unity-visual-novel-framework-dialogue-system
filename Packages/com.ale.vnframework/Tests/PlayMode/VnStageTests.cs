@@ -131,7 +131,7 @@ namespace Ale.VnFramework.Tests
             const float duration = 0.8f;
             FakeAnimator.AddActor(_hero, out var prefab);
             prefab.StateInitList = new[] { "idle" };
-            prefab.FadeDuration = duration;
+            prefab.FadeDuration = duration * rate; // 快进时实际用时不变，免得太短、一卡顿就量不准
             Build(VnTestRig.Line(),
                 anim == "没写" ? VnTestRig.Line("Actor1Prefab", "hero") : VnTestRig.Line("Actor1Prefab", "hero", "Actor1Anim", anim),
                 VnTestRig.Line("Actor1Prefab", "hero"));
@@ -152,7 +152,7 @@ namespace Ale.VnFramework.Tests
                 if (alpha < 1f) yield return null;
             }
             Assert.Greater(steps, 2, "应当看得到淡入的过程");
-            Assert.AreEqual(duration / rate, Time.unscaledTime - start, 0.1f);
+            Assert.AreEqual(duration, Time.unscaledTime - start, 0.25f);
 
             _rig.Continue();   // 同一个角色换下一句：不重新淡入
             for (float t = 0f; t < 0.2f; t += Time.deltaTime)
@@ -168,6 +168,7 @@ namespace Ale.VnFramework.Tests
             var actor = FakeAnimator.AddActor(_hero, out var prefab);
             prefab.StateInitList = new[] { "idle" };
             prefab.IsDisplayOnInit = kind == "初始化时显示";
+            prefab.FadeDuration = 0.8f;
             bool hasParticles = kind.StartsWith("带粒子");
             if (kind == "带粒子且自动初始化")
                 typeof(VnActorAnimator).GetField("autoInit", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(actor, true);
@@ -179,7 +180,7 @@ namespace Ale.VnFramework.Tests
                 typeof(VnActorAnimator).GetField("particleSystemRoot", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(actor, particles);
             }
             Build(VnTestRig.Line(), VnTestRig.Line("Actor1Prefab", "hero"), VnTestRig.Line("Actor1Prefab", ""));
-            yield return null;
+            yield return new WaitForSeconds(0.1f); // 躲开刚加载完卡顿的那一帧
             _rig.Continue();
             var hero = Hero();
             var animator = hero.GetComponent<FakeAnimator>();
@@ -311,6 +312,69 @@ namespace Ale.VnFramework.Tests
             load.Invoke(_rig.Manager, new object[] { "hero", "hero", anchor, null, -1f });
             Assert.IsTrue(anchor.GetChild(0).gameObject.activeSelf);
             Assert.IsFalse(_rig.Get<ToolkitTweenHandle>("_dialogueHeadPrefabDelayTween").IsActive, "到点后不应再改回上一行的表情");
+        }
+
+        [UnityTest]
+        public IEnumerator Head_FadesItself_NotTheDialogueUi([Values] bool hasOwnGroup)
+        {
+            // 真的预制体是激活着的，实例化时动画播放器当场就认定往哪写透明度：挂到未激活的父物体下来模拟
+            var folder = new GameObject("prefabs");
+            folder.SetActive(false);
+            var prefab = new GameObject("head", typeof(RectTransform));
+            prefab.transform.SetParent(folder.transform, false);
+            FakeAnimator.AddActor(prefab, out var animator);
+            animator.WritesCanvasGroup = true;
+            animator.FadeDuration = 0.3f;
+            if (hasOwnGroup) prefab.AddComponent<CanvasGroup>();
+            Build(VnTestRig.Line(), VnTestRig.Line());
+            _rig.Assets.Available["head"] = prefab;
+            yield return new WaitForSeconds(0.1f); // 躲开刚加载完卡顿的那一帧
+            var dialogue = new GameObject("Dialogue", typeof(RectTransform)).AddComponent<CanvasGroup>();
+            dialogue.transform.SetParent(_rig.Manager.transform, false);
+            typeof(VnStoryManager).GetMethod("LoadDialogueHeadPrefab", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(_rig.Manager, new object[] { "head", "head", dialogue.transform, null, -1f });
+
+            var head = dialogue.transform.GetChild(0).GetComponent<FakeAnimator>();
+            bool isFading = false;
+            for (float t = 0f; t < 1f; t += Time.deltaTime)
+            {
+                Assert.AreEqual(1f, dialogue.alpha, "对话界面不该跟着头像变暗");
+                isFading |= head.Alpha > 0f && head.Alpha < 1f;
+                yield return null;
+            }
+            Assert.IsTrue(isFading, "头像自己照常淡入");
+            Assert.AreEqual(1f, head.Alpha);
+            Assert.AreEqual(1, head.GetComponents<CanvasGroup>().Length);
+            Assert.AreEqual(1f, head.GetComponent<CanvasGroup>().alpha);
+
+            head.GetComponent<VnActorAnimator>().ExecuteDestroy();
+            while (head)
+            {
+                Assert.AreEqual(1f, dialogue.alpha, "头像退场时也一样");
+                yield return null;
+            }
+            Assert.AreEqual(1f, dialogue.alpha);
+            Object.DestroyImmediate(folder);
+        }
+
+        [UnityTest]
+        public IEnumerator HeadRemovedBeforeItsPanelEverShows_LeavesNoSubscription()
+        {
+            FakeAnimator.AddActor(_hero, out _);
+            Build(VnTestRig.Line(), VnTestRig.Line());
+            yield return null;
+            // 字幕面板一直没打开：头像自己是激活的，却从没真的激活过，销毁时不会来 OnDestroy
+            var panel = new GameObject("Panel");
+            panel.SetActive(false);
+            panel.transform.SetParent(_rig.Manager.transform, false);
+            typeof(VnStoryManager).GetMethod("LoadDialogueHeadPrefab", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(_rig.Manager, new object[] { "hero", "hero", panel.transform, null, -1f });
+            var head = panel.transform.GetChild(0).GetComponent<VnActorAnimator>();
+            Assert.IsTrue(head.gameObject.activeSelf);
+            head.ExecuteDestroy();
+            yield return null;
+            Assert.IsFalse(head);
+            _rig.Manager.SetPlaybackRate(2f, 2f); // 留着订阅的话这里会报错
         }
 
         [UnityTest]

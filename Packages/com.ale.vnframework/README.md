@@ -165,6 +165,7 @@ VnStoryManager.Instance.PlayStoryOutroTransition(() => storyView.Close());
   **缺失**时沿用预制体自身初始状态，**为空**时才清空。
 - **进场淡入、退场淡出** —— 时长都是动画器组件的 **Anim Fade Duration**（默认 0.2 秒，填 0 就都没有），跟随演出倍率。
   进场的淡入要配 `com.ale.animsimulatorsystem` 2.18.0 或更新的版本，更早的版本里角色直接出现。
+  勾了动画器组件 **Is Display On Init** 的没有进场淡入，退场照常淡出。
 
 > ⚠️ `SwitchStateArray(空数组)` 会隐藏角色——这是 `AnimatorBase` 把可见性绑在状态使用计数上的既有语义。
 

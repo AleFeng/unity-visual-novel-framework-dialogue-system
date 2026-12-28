@@ -12,6 +12,7 @@ namespace Ale.VnFramework
     /// 动画后端由 com.ale.animsimulatorsystem 的 AnimatorBase 抽象，
     /// 挂 SpineAnimator 还是 Live2DAnimator 由预制体决定，本类不关心。
     /// </summary>
+    [DefaultExecutionOrder(-1)] // Awake 要赶在动画播放器之前
     public class VnActorAnimator : MonoBehaviour, IVnPlaybackRateReceiver
     {
 #if UNITY_EDITOR
@@ -40,6 +41,15 @@ namespace Ale.VnFramework
         }
 #endif
         
+        protected virtual void Awake()
+        {
+            // 动画系统的 Unity 后端会往父级找 CanvasGroup 写透明度。界面里的预制体（头像）自己没有的话，
+            // 找到的是对话界面的，淡入时整个界面跟着变暗：给它补一个
+            if (!actorAnimator || !(transform is RectTransform)) return;
+            var canvasGroup = actorAnimator.GetComponentInParent<CanvasGroup>(true);
+            if (canvasGroup && !canvasGroup.transform.IsChildOf(transform)) gameObject.AddComponent<CanvasGroup>();
+        }
+
         private void Start()
         {
             // 自动初始化：用于「直接摆进场景、不经 VnStoryManager 驱动」的预制体。
@@ -222,10 +232,11 @@ namespace Ale.VnFramework
             
             // 刚激活、动画播放器还没初始化完就退场：不退订的话，下一帧又会把它淡入。自动初始化也别再跑
             autoInit = false;
-            if (actorAnimator) actorAnimator.OnInitComplete -= OnAnimatorInitComplete;
-
-            // 开始退场后管理器就不再记着本对象，倍率变化改由自己跟随：等待用的延时跟着快进缩短，淡出不跟就会没淡完便消失
-            VnPlaybackRate.PlaybackChanged += OnVnPlaybackRateChanged;
+            if (actorAnimator)
+            {
+                actorAnimator.OnInitComplete -= OnAnimatorInitComplete;
+                actorAnimator.StateInitList = Array.Empty<string>(); // 动画系统 2.16.0 之前，退场不会丢掉还没应用的初始状态
+            }
 
             // 计算销毁延迟时间
             bool hasDelay = false;
@@ -248,6 +259,9 @@ namespace Ale.VnFramework
             // 而 VnStoryManager.UnloadActorPrefab 靠这个回调卸载资源。保持「延时独立于目标存亡」。
             if (hasDelay)
             {
+                // 开始退场后管理器就不再记着本对象，倍率变化改由自己跟随：等待用的延时跟着快进缩短，淡出不跟就会没淡完便消失。
+                // 当场销毁的不订阅：所在界面从没显示过的，销毁时不会来 OnDestroy，退订不了
+                VnPlaybackRate.PlaybackChanged += OnVnPlaybackRateChanged;
                 VnTween.DelayedCall(maxDelay, () =>
                 {
                     // 销毁对象
@@ -274,7 +288,7 @@ namespace Ale.VnFramework
         // 等待就绪的挂起操作
         private List<Action> _pendingReadyActions;
         /// <summary>
-        /// 是否已就绪：至少完成过一次 <see cref="ExecuteInit"/>（已落位、已淡入、已切到目标状态）。
+        /// 是否已就绪：至少完成过一次 <see cref="ExecuteInit"/>（已落位、已切到目标状态、已开始淡入）。
         /// <para>与 <c>AnimatorBase.IsInitComplete</c> 的区别：那条只说「动画播放器初始化完毕」；
         /// 本条说「本组件这一轮演出准备就绪」，没有动画播放器的普通预制体也会正常置位。</para>
         /// </summary>

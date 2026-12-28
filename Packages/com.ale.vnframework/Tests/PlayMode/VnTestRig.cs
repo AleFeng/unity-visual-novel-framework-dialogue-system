@@ -171,6 +171,9 @@ namespace Ale.VnFramework.Tests
         public float Alpha = 1f;
         public float FadeDuration { set => animFadeDuration = value; }
         public bool IsDisplayOnInit { set => isDisplayOnInit = value; }
+        /// <summary>照 Unity 动画后端的做法：透明度另外写到自己或最近的父级的 CanvasGroup 上，第一次写时认定。</summary>
+        public bool WritesCanvasGroup;
+        private CanvasGroup _canvasGroup;
         /// <summary>起播过的动画名，按时间顺序。</summary>
         public readonly List<string> Played = new List<string>();
 
@@ -187,7 +190,13 @@ namespace Ale.VnFramework.Tests
         }
         protected override float GetAnimDuration(Component rendererParam, string animName) => 2f;
         protected override float GetRendererAlpha(Component rendererParam) => Alpha;
-        protected override void SetRendererAlpha(Component rendererParam, float alpha) => Alpha = alpha;
+        protected override void SetRendererAlpha(Component rendererParam, float alpha)
+        {
+            Alpha = alpha;
+            if (!WritesCanvasGroup) return;
+            if (!_canvasGroup) _canvasGroup = GetComponentInParent<CanvasGroup>(true);
+            if (_canvasGroup) _canvasGroup.alpha = alpha;
+        }
 
         /// <summary>给物体挂上角色组件并接好本后端。物体应处于未激活状态。</summary>
         public static VnActorAnimator AddActor(GameObject go, out FakeAnimator animator)
