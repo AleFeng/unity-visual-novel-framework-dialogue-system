@@ -56,8 +56,10 @@ namespace Ale.VnFramework
             // 状态列表传 null —— 初始状态的唯一来源是动画播放器自身的 StateInitList。
             // 本方法与 AnimatorBase.Start 的先后是未定义的，靠就绪信号消化：
             // 先跑到这里就登记等待，后跑到这里就立即补发。
-            if (autoInit)
-                ExecuteInit(transform.position, transform.eulerAngles, transform.localScale, null);
+            if (!autoInit) return;
+            bool isHidden = _isHidden;
+            ExecuteInit(transform.position, transform.eulerAngles, transform.localScale, null);
+            if (isHidden) FadeOut();   // 刚激活、还没轮到这里就被隐藏了
         }
 
         #region 初始化、销毁
@@ -66,6 +68,10 @@ namespace Ale.VnFramework
 
         // 等待动画播放器就绪期间，暂存的目标状态列表
         private string[] _pendingInitStates;
+        // 正被 FadeOut 隐藏着。动画系统不知道这一点，初始化完成、换状态时照常淡入，要靠它压住
+        private bool _isHidden;
+        // 已经开始退场
+        private bool _isDestroying;
 
         /// <summary>
         /// 初始化：落位 → 激活 → 在动画播放器就绪后淡入并切到目标状态。
@@ -78,6 +84,8 @@ namespace Ale.VnFramework
         /// </param>
         public void ExecuteInit(Vector3 toPos, Vector3 toRot, Vector3 toScale, string[] toStateArray)
         {
+            _isHidden = false;
+
             // 撤掉上一轮遗留的单条动画。状态动画不在此处理——它们由下面的差集切换负责，
             // 差集切换比「全清再重放」更精准：同名循环动画不会被重头拉起。
             StopAllAnims();
@@ -156,7 +164,8 @@ namespace Ale.VnFramework
             // 淡入显示。无条件调用：目标状态为空、或状态名在动画数据表里查不到时，
             // AddAnimState 不会淡入任何东西，只有这一行能保证角色最终可见。
             // 上面已经在淡入的，这一次照它走完；动画系统 2.18.0 之前会直接跳到全显，看不到淡入。
-            animator.FadeAnimator(true);
+            // 初始化完成之前就被隐藏了的，反过来压住上面的淡入。
+            animator.FadeAnimator(!_isHidden, clearAnimOnFadeOut: false);
 
             MarkActorReady();
         }
@@ -165,10 +174,12 @@ namespace Ale.VnFramework
         /// 淡出（临时隐藏，不销毁）。
         /// 有Spine动画则淡出；有粒子系统则停止发射。
         /// 普通预制体（无以上组件）则不处理，由外部设置非激活。
+        /// 隐藏期间换状态不会露面，直到 <see cref="FadeIn"/> 或重新 <see cref="ExecuteInit"/>。
         /// </summary>
         /// <returns>是否由此方法处理了淡出（true=有淡出效果；false=无，外部应自行处理）</returns>
         public bool FadeOut()
         {
+            _isHidden = true;
             bool handled = false;
             if (actorAnimator)
             {
@@ -197,6 +208,7 @@ namespace Ale.VnFramework
         /// <returns>是否由此方法处理了淡入（true=有淡入效果；false=无，外部应自行处理）</returns>
         public bool FadeIn()
         {
+            _isHidden = false;
             if (!gameObject.activeSelf)
                 gameObject.SetActive(true);
             
@@ -216,11 +228,14 @@ namespace Ale.VnFramework
         }
         
         /// <summary>
-        /// 销毁
+        /// 销毁。只算第一次的，之后再调的直接忽略，回调也不会来。
         /// </summary>
         /// <param name="onComplete"></param>
         public void ExecuteDestroy(Action onComplete = null)
         {
+            if (_isDestroying) return;
+            _isDestroying = true;
+
             if (gameObject.activeSelf == false)
             {
                 // 对象未激活，直接销毁
@@ -458,14 +473,14 @@ namespace Ale.VnFramework
         /// </summary>
         /// <param name="actorAnims">目标状态名列表。</param>
         public void SwitchStateArray(string[] actorAnims)
-            => RunWhenReady(() => { if (actorAnimator) actorAnimator.SwitchAnimStateArray(actorAnims); });
+            => RunWhenReady(() => { if (actorAnimator) actorAnimator.SwitchAnimStateArray(actorAnims); KeepHidden(); });
 
         /// <summary>
         /// 添加 一个状态：播放该状态配置的一组动画。状态已存在时不重复添加。
         /// </summary>
         /// <param name="state">状态名称。</param>
         public void AddState(string state)
-            => RunWhenReady(() => { if (actorAnimator) actorAnimator.AddAnimState(state); });
+            => RunWhenReady(() => { if (actorAnimator) actorAnimator.AddAnimState(state); KeepHidden(); });
 
         /// <summary>
         /// 移除 一个状态：停止该状态配置的一组动画。状态不存在时不处理。
@@ -473,6 +488,12 @@ namespace Ale.VnFramework
         /// <param name="state">状态名称。</param>
         public void RemoveState(string state)
             => RunWhenReady(() => { if (actorAnimator) actorAnimator.RemoveAnimState(state); });
+
+        // 隐藏着时加状态，动画系统会照常淡入：当场再淡回去，动画留着
+        private void KeepHidden()
+        {
+            if (_isHidden && actorAnimator) actorAnimator.FadeAnimator(false, clearAnimOnFadeOut: false);
+        }
         #endregion
 
         #region 单条动画 播放与停止

@@ -206,6 +206,284 @@ namespace Ale.VnFramework.Tests
             Assert.AreEqual(0, _rig.Assets.RefCount("hero"));
         }
 
+        // 画面上看得到多少：不在场、未激活算 0，没有动画的激活着就算 1
+        private float Shown()
+        {
+            var hero = Hero();
+            if (!hero || !hero.activeInHierarchy) return 0f;
+            var animator = hero.GetComponent<FakeAnimator>();
+            if (animator) return animator.Alpha;
+            var particles = hero.GetComponent<ParticleSystem>();
+            return !particles || particles.isEmitting || particles.particleCount > 0 ? 1f : 0f;
+        }
+
+        // 等一段时间，期间一直不该看得到角色
+        private IEnumerator StaysHidden(float seconds, string message)
+        {
+            for (float start = Time.time; Time.time - start < seconds;)
+            {
+                yield return null;
+                Assert.AreEqual(0f, Shown(), message);
+            }
+        }
+
+        private static readonly string[] s_idle = { "idle" };
+
+        private void AddAnimator()
+        {
+            FakeAnimator.AddActor(_hero, out var prefab);
+            prefab.StateInitList = s_idle;
+        }
+
+        [UnityTest]
+        public IEnumerator ActorNotOnStageYet_StaysHiddenWhileLeavingOrStopping(
+            [Values("延时没到点", "还在加载", "刚激活的同一帧")] string when, [Values("普通", "只有粒子", "有动画", "有动画且自动初始化")] string kind, [Values("离开", "收场", "离开后作废")] string how)
+        {
+            bool hasAnimator = kind.StartsWith("有动画"), isLeave = how != "收场";
+            if (kind == "只有粒子")
+            {
+                var particles = _hero.AddComponent<ParticleSystem>();
+                var main = particles.main;
+                main.startLifetime = 0.3f; // 退场要等一个粒子寿命
+                typeof(VnActorAnimator).GetField("particleSystemRoot", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(_hero.AddComponent<VnActorAnimator>(), particles);
+            }
+            if (hasAnimator) AddAnimator();
+            if (kind == "有动画且自动初始化")
+                typeof(VnActorAnimator).GetField("autoInit", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(_hero.GetComponent<VnActorAnimator>(), true);
+            Build(VnTestRig.Line(), VnTestRig.Line("Actor1Prefab", when == "延时没到点" ? "hero|0.3" : "hero", "Actor1Pos", "3|0|0", "Actor1Anim", "smile"), VnTestRig.Line());
+            yield return new WaitForSeconds(0.1f); // 躲开刚加载完卡顿的那一帧
+            _rig.Assets.IsManual = when == "还在加载";
+            _rig.Continue();
+            if (when != "刚激活的同一帧") yield return null;
+
+            bool isDone = false;
+            _rig.Manager.StopVnStory(!isLeave, () => isDone = true);
+            if (when == "还在加载")
+            {
+                yield return StaysHidden(0.1f, "加载完之前");
+                _rig.Assets.CompletePending();
+            }
+            yield return StaysHidden(1f, "离开、收场之后不该冒出来");
+            Assert.IsTrue(isDone);
+            if (how == "离开后作废")
+            {
+                _rig.Manager.AbortVnStory();
+                yield return StaysHidden(0.5f, "作废之后");
+            }
+            if (how != "离开")
+            {
+                Assert.IsFalse(Hero());
+                Assert.AreEqual(0, _rig.Assets.RefCount("hero"));
+                yield break;
+            }
+
+            _rig.Manager.StartVnStory();
+            Assert.IsTrue(Hero().activeSelf, "回来就出场，不重新等延时");
+            Assert.AreEqual(3f, Hero().transform.position.x, 0.001f);
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual(1f, Shown());
+            if (hasAnimator) CollectionAssert.AreEqual(new[] { "smile" }, Hero().GetComponent<FakeAnimator>().Played);
+            Assert.AreEqual(1, _rig.Assets.RefCount("hero"));
+            _rig.Manager.AbortVnStory();
+            yield return new WaitForSeconds(0.5f);
+            Assert.AreEqual(0, _rig.Assets.RefCount("hero"));
+        }
+
+        [UnityTest]
+        public IEnumerator BackBeforeTheDelayEnds_ActorStillWaitsForIt([Values] bool hasAnimator)
+        {
+            if (hasAnimator) AddAnimator();
+            Build(VnTestRig.Line("Actor1Prefab", "hero|1.2", "Actor1Pos", "3|0|0"), VnTestRig.Line());
+            yield return new WaitForSeconds(0.1f);
+            _rig.Manager.StopVnStory(false);
+            yield return StaysHidden(0.2f, "离开着");
+            _rig.Manager.StartVnStory();
+            yield return StaysHidden(0.5f, "回来了，但延时还没到");
+            yield return new WaitForSeconds(1f);
+            Assert.AreEqual(1f, Shown());
+            Assert.AreEqual(3f, Hero().transform.position.x, 0.001f);
+        }
+
+        [UnityTest]
+        public IEnumerator LinesPlayedWhileAway_ShowOnlyTheLatestOnReturn(
+            [Values("已经出场", "延时没到点", "离开后才加")] string when, [Values("普通", "空组件", "有动画")] string kind, [Values("留着", "重写同一个", "换掉")] string last)
+        {
+            bool hasAnimator = kind == "有动画", isReplaced = last == "换掉";
+            if (hasAnimator) AddAnimator();
+            if (kind == "空组件") _hero.AddComponent<VnActorAnimator>();
+            var other = new GameObject("other");
+            other.SetActive(false);
+            var hero = VnTestRig.Line("Actor1Prefab", when == "延时没到点" ? "hero|0.5" : "hero", "Actor1Pos", "3|4|0");
+            bool isAddedAway = when == "离开后才加";
+            Build(isAddedAway ? VnTestRig.Line() : hero, isAddedAway ? hero : VnTestRig.Line(),
+                VnTestRig.Line("Actor1Pos", "7", "Actor1Anim", "smile"),
+                last == "留着" ? VnTestRig.Line() : VnTestRig.Line("Actor1Prefab", isReplaced ? "other" : "hero", "Actor1Pos", "7", "Actor1Anim", "smile"), VnTestRig.Line());
+            _rig.Assets.Available["other"] = other;
+            yield return new WaitForSeconds(when == "已经出场" ? 0.5f : 0.1f);
+            _rig.Manager.StopVnStory(false);
+            yield return new WaitForSeconds(0.3f);
+            for (int i = 0; i < 3; i++)
+            {
+                _rig.Continue();
+                yield return StaysHidden(0.3f, $"离开期间往下走了 {i + 1} 句");
+            }
+
+            if (isReplaced)
+            {
+                Assert.IsFalse(Hero());
+                Assert.AreEqual(0, _rig.Assets.RefCount("hero"), "换掉的照常卸载");
+                var otherInstance = _rig.Manager.transform.Find("other(Clone)").gameObject;
+                Assert.IsFalse(otherInstance.activeSelf);
+                _rig.Manager.StartVnStory();
+                Assert.IsTrue(otherInstance.activeSelf);
+            }
+            else
+            {
+                _rig.Manager.StartVnStory();
+                yield return new WaitForSeconds(0.4f);
+                Assert.AreEqual(1f, Shown());
+                Assert.AreEqual(new Vector3(7f, 4f, 0f), Hero().transform.position, "只写了 X 的，Y 沿用上一句");
+                if (hasAnimator) Assert.AreEqual("smile", Hero().GetComponent<FakeAnimator>().Played[^1]);
+            }
+            Object.DestroyImmediate(other);
+        }
+
+        [UnityTest]
+        public IEnumerator ActorOnStage_LeaveAndReturn_FadesWithoutRestarting()
+        {
+            AddAnimator();
+            _hero.GetComponent<FakeAnimator>().FadeDuration = 0.3f;
+            Build(VnTestRig.Line("Actor1Prefab", "hero"), VnTestRig.Line());
+            yield return new WaitForSeconds(0.6f);
+            Assert.AreEqual(1f, Shown());
+            _rig.Manager.StopVnStory(false);
+            float alpha = 1f;
+            int steps = 0;
+            for (float start = Time.time; Time.time - start < 1f;)
+            {
+                Assert.That(Shown(), Is.LessThanOrEqualTo(alpha));
+                alpha = Shown();
+                if (alpha > 0f && alpha < 1f) steps++;
+                yield return null;
+            }
+            Assert.AreEqual(0f, alpha);
+            Assert.Greater(steps, 0, "看得到淡出的过程");
+            steps = 0;
+            _rig.Manager.StartVnStory();
+            for (float start = Time.time; Time.time - start < 0.6f;)
+            {
+                Assert.That(Shown(), Is.GreaterThanOrEqualTo(alpha));
+                alpha = Shown();
+                if (alpha > 0f && alpha < 1f) steps++;
+                yield return null;
+            }
+            Assert.AreEqual(1f, alpha);
+            Assert.Greater(steps, 0, "看得到淡入的过程");
+            CollectionAssert.AreEqual(s_idle, Hero().GetComponent<FakeAnimator>().Played, "动画不重头播");
+        }
+
+        // 宿主不经 StartVnStory、自己用 Dialogue System 开对话
+        [UnityTest]
+        public IEnumerator HostStartsConversationItself_ActorShows([Values("从没开过剧情", "离开之后", "收场之后")] string when, [Values] bool hasAnimator, [Values(0f, 0.2f)] float delay)
+        {
+            if (hasAnimator) AddAnimator();
+            var line = VnTestRig.Line("Actor1Prefab", "hero|" + delay, "Actor1Pos", "3|0|0");
+            _rig = new VnTestRig(VnTestRig.Conversation(1, "A", line, VnTestRig.Line()), VnTestRig.Conversation(2, "B", line, VnTestRig.Line()));
+            _rig.Assets.Available["hero"] = _hero;
+            if (when != "从没开过剧情")
+            {
+                _rig.Player.Play("A");
+                yield return new WaitForSeconds(0.6f);
+                _rig.Manager.StopVnStory(when == "收场之后");
+                yield return new WaitForSeconds(0.8f);
+                DialogueManager.StopConversation();
+            }
+            DialogueManager.StartConversation("B");
+            Assert.AreEqual("B", VnTestRig.Playing);
+            yield return new WaitForSeconds(0.6f);
+            int count = 0;
+            foreach (Transform child in _rig.Manager.transform) if (child.name == "hero(Clone)") count++;
+            Assert.AreEqual(1, count, "上一段的已经清掉");
+            Assert.AreEqual(1f, Shown());
+            Assert.AreEqual(3f, Hero().transform.position.x, 0.001f);
+            Assert.AreEqual(1, _rig.Assets.RefCount("hero"));
+        }
+
+        // 宿主自己开的对话还在进行，这时开剧情会被拒播：不能把那段对话的角色藏起来
+        [UnityTest]
+        public IEnumerator StartRefusedDuringHostConversation_ItsActorsStillShow([Values] bool hasAnimator, [Values] bool isOnStage)
+        {
+            if (hasAnimator) AddAnimator();
+            var line = VnTestRig.Line("Actor1Prefab", "hero");
+            _rig = new VnTestRig(VnTestRig.Conversation(1, "A", isOnStage ? line : VnTestRig.Line(), isOnStage ? VnTestRig.Line() : line, VnTestRig.Line()),
+                VnTestRig.Conversation(2, "B", VnTestRig.Line()));
+            _rig.Assets.Available["hero"] = _hero;
+            DialogueManager.StartConversation("A");
+            yield return new WaitForSeconds(0.4f);
+            Assert.IsFalse(_rig.Manager.StartVnStory("B"));
+            yield return new WaitForSeconds(0.4f);
+            _rig.Continue();
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual("A", VnTestRig.Playing);
+            Assert.AreEqual(1f, Shown());
+        }
+
+        [UnityTest]
+        public IEnumerator HiddenActor_StateChanged_StaysHiddenUntilFadeIn([Values] bool isAdd)
+        {
+            _rig = new VnTestRig();
+            _hero.transform.SetParent(_rig.Manager.transform, false);
+            _hero.name = "hero(Clone)";
+            AddAnimator();
+            var actor = _hero.GetComponent<VnActorAnimator>();
+            actor.ExecuteInit(Vector3.zero, Vector3.zero, Vector3.one, null);
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual(1f, Shown());
+            actor.FadeOut();
+            yield return new WaitForSeconds(0.4f);
+
+            if (isAdd)
+            {
+                actor.RemoveState("idle");
+                actor.AddState("smile");
+            }
+            else actor.SwitchStateArray(new[] { "smile" });
+            yield return StaysHidden(0.5f, "隐藏着时换状态");
+            CollectionAssert.AreEqual(new[] { "idle", "smile" }, _hero.GetComponent<FakeAnimator>().Played, "动画照常切换");
+
+            actor.FadeIn();
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual(1f, Shown());
+            Assert.AreEqual(2, _hero.GetComponent<FakeAnimator>().Played.Count);
+
+            actor.FadeOut();
+            yield return new WaitForSeconds(0.4f);
+            actor.ExecuteInit(Vector3.zero, Vector3.zero, Vector3.one, null);
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual(1f, Shown(), "重新初始化的照常出现");
+        }
+
+        [UnityTest]
+        public IEnumerator ExecuteDestroyTwice_CompletesOnce([Values] bool isShown)
+        {
+            _rig = new VnTestRig();
+            _hero.transform.SetParent(_rig.Manager.transform, false);
+            AddAnimator();
+            var actor = _hero.GetComponent<VnActorAnimator>();
+            if (isShown)
+            {
+                actor.ExecuteInit(Vector3.zero, Vector3.zero, Vector3.one, null);
+                yield return new WaitForSeconds(0.4f);
+            }
+            int first = 0, second = 0;
+            actor.ExecuteDestroy(() => first++);
+            actor.ExecuteDestroy(() => second++);
+            yield return new WaitForSeconds(0.5f);
+            Assert.AreEqual(1, first);
+            Assert.AreEqual(0, second);
+            Assert.IsFalse(actor);
+        }
+
         [UnityTest]
         public IEnumerator SameBgmOnEveryLine_IsPlayedOnce()
         {

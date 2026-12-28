@@ -523,6 +523,7 @@ namespace Ale.VnFramework
             FinishStop();
 
             bool isFadedInHere = !_isVnStoryStarted;
+            bool wasStageHidden = _isStageHidden;
             // 会话级的淡入只做一次；重复调用时跳过，但不能连带把下面的「开始对话」也吞掉。
             // 一度是整个方法早退，于是：剧情自然播完后 _isVnStoryStarted 无人清除
             // （自然结束不经过 StopVnStory，VnStoryPlayer 也只翻自己的 IsPlaying），
@@ -576,6 +577,8 @@ namespace Ale.VnFramework
 
             // 只收演出，不停对话：此刻若有对话在进行，那是别处启动的
             if (isFadedInHere || autoStopOnFinished && !DialogueManager.IsConversationActive) StopVnStory(false);
+            // 那段对话的角色原本显示着的，不跟着藏起来
+            if (_isStageHidden && !wasStageHidden && DialogueManager.IsConversationActive) FadeInActorsAndEffects();
             return false;
         }
 
@@ -889,6 +892,8 @@ namespace Ale.VnFramework
             // 上一段结束时留在场上的演出资源，赶在新一段的首行之前清掉：首行在本消息之后才处理，
             // 新一段的角色 / 背景不会被误清。
             ClearStageIfPending();
+            // 离开期间宿主自己开了新对话：它的角色照常出场
+            _isStageHidden = false;
         }
 
         /// <summary>
@@ -2917,6 +2922,12 @@ namespace Ale.VnFramework
         // 故每次请求都递增序号，加载回来时序号已变即视为过期，丢弃结果。
         private readonly Dictionary<string, int> _actorSlotRequestSerial = new Dictionary<string, int>();
 
+        // 角色与特效正隐藏着：离开、收场时记上，回来、清场或开始新的对话时去掉。
+        // 不能直接看 _isVnStoryStarted：宿主绕过 StartVnStory、自己开对话的，角色本来就要显示。
+        private bool _isStageHidden;
+        // 隐藏期间要出场的槽位，等回来时再出场。key=字段标题，value=角色动画参数；位姿已经直接写在实例上
+        private readonly Dictionary<string, string> _hiddenActorAnims = new Dictionary<string, string>();
+
         /// <summary>
         /// 作废该槽位所有在途的加载请求，返回新的请求序号。
         /// </summary>
@@ -2989,6 +3000,8 @@ namespace Ale.VnFramework
         /// <returns></returns>
         private void ClearAllActors()
         {
+            _isStageHidden = false;
+
             // 作废所有槽位在途的加载：它们还不在映射表里，下面的卸载循环扫不到
             foreach (var slot in new List<string>(_actorSlotRequestSerial.Keys))
             {
@@ -3045,14 +3058,14 @@ namespace Ale.VnFramework
                 {
                     // 已经加载过，进行设置
                     // 有 过渡动画
-                    SetActorPrefab(actorPrefabLoadData, actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam);
+                    SetActorPrefab(actorFieldTitleName, actorPrefabLoadData, actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam);
                     return;
                 }
                 else if (actorPrefabLoadData.AssetAddress == actorAssetPrefabAddress)
                 {
                     // 已经加载过，立即设置
                     // 无 过渡动画
-                    InitActorPrefab(actorPrefabLoadData, actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam);
+                    InitActorPrefab(actorFieldTitleName, actorPrefabLoadData, actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam);
                     return;
                 }
                 else
@@ -3119,13 +3132,13 @@ namespace Ale.VnFramework
                 {
                     // 延迟设置角色预制体
                     _actorInitDelayTweens[actorFieldTitleName] = VnTween.DelayedCall(delay,
-                        () => InitActorPrefab(actorAnimsLoadData, actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam),
+                        () => InitActorPrefab(actorFieldTitleName, actorAnimsLoadData, actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam),
                         unscaled: false);
                 }
                 else
                 {
                     // 设置角色预制体
-                    InitActorPrefab(actorAnimsLoadData, actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam);
+                    InitActorPrefab(actorFieldTitleName, actorAnimsLoadData, actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam);
                 }
             };
             
@@ -3143,6 +3156,7 @@ namespace Ale.VnFramework
             BumpActorSlotRequest(actorFieldTitleName);
             // 取消还没到点的延时出场
             if (_actorInitDelayTweens.TryGetValue(actorFieldTitleName, out var delayTween)) delayTween.Kill();
+            _hiddenActorAnims.Remove(actorFieldTitleName);
 
             if (!_mapActorAnimator.TryGetValue(actorFieldTitleName, out var actorPrefabLoadData)) return;
 
@@ -3198,8 +3212,33 @@ namespace Ale.VnFramework
         
         #region 角色 设置参数
         /// <summary>
+        /// 隐藏期间，还没出场或已停用的实例不能激活：位姿直接写上，动画先记着，回来时再出场。
+        /// 有动画的角色出过场后一直激活着，不归这里管，由 <see cref="VnActorAnimator"/> 自己保持隐藏。
+        /// </summary>
+        /// <returns>是否已经这样处理了。</returns>
+        private bool TryHoldWhileHidden(string actorFieldTitleName, GameObject instance,
+            string actorPosParam, string actorRotateParam, string actorScaleParam, string actorAnimParam)
+        {
+            if (!_isStageHidden || instance.activeSelf) return false;
+
+            var actorTrans = instance.transform;
+            VnTween.Kill(actorTrans, complete: true); // 停用前还没走完的位移，不能再盖掉这里写的
+            ParseVector3AndFloat(actorPosParam, out var toPos, out var _, actorTrans.position);
+            ParseVector3AndFloat(actorRotateParam, out var toRot, out var _, actorTrans.rotation.eulerAngles);
+            ParseVector3AndFloat(actorScaleParam, out var toScale, out var _, actorTrans.localScale);
+            actorTrans.SetPositionAndRotation(toPos, Quaternion.Euler(toRot));
+            actorTrans.localScale = toScale;
+
+            // 这一句没写动画的，沿用之前记下的
+            if (actorAnimParam != null || !_hiddenActorAnims.ContainsKey(actorFieldTitleName))
+                _hiddenActorAnims[actorFieldTitleName] = actorAnimParam;
+            return true;
+        }
+
+        /// <summary>
         /// 初始化角色预制体。
         /// </summary>
+        /// <param name="actorFieldTitleName">角色 字段标题</param>
         /// <param name="actorPrefabLoadData"></param>
         /// <param name="actorPosParam"></param>
         /// <param name="actorRotateParam"></param>
@@ -3207,6 +3246,7 @@ namespace Ale.VnFramework
         /// <param name="actorAnimParam"></param>
         private void InitActorPrefab
         (
+            string actorFieldTitleName,
             FActorPrefabLoadData actorPrefabLoadData,
             string actorPosParam,
             string actorRotateParam,
@@ -3215,6 +3255,9 @@ namespace Ale.VnFramework
         )
         {
             if (!actorPrefabLoadData.PrefabInstance) return;
+            if (TryHoldWhileHidden(actorFieldTitleName, actorPrefabLoadData.PrefabInstance,
+                    actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam)) return;
+            _hiddenActorAnims.Remove(actorFieldTitleName);
 
             // 获取 角色预制体 实例的 Transform
             var actorTrans = actorPrefabLoadData.PrefabInstance.transform;
@@ -3233,6 +3276,7 @@ namespace Ale.VnFramework
                 // 交给动画组件：它会落位、激活，并在动画播放器就绪后淡入与切换状态
                 actorPrefabLoadData.ActorAnimator.ExecuteInit(
                     toPos, toRot, toScale, actorAnimParam == null ? null : toStateArray);
+                if (_isStageHidden) actorPrefabLoadData.ActorAnimator.FadeOut(); // 出过场、正隐藏着的，离开期间又重新初始化
                 return;
             }
 
@@ -3251,6 +3295,7 @@ namespace Ale.VnFramework
         /// <summary>
         /// 设置角色预制体。
         /// </summary>
+        /// <param name="actorFieldTitleName">角色 字段标题</param>
         /// <param name="actorPrefabLoadData"></param>
         /// <param name="actorPosParam"></param>
         /// <param name="actorRotateParam"></param>
@@ -3258,6 +3303,7 @@ namespace Ale.VnFramework
         /// <param name="actorAnimParam"></param>
         private void SetActorPrefab
         (
+            string actorFieldTitleName,
             FActorPrefabLoadData actorPrefabLoadData,  
             string actorPosParam, 
             string actorRotateParam,
@@ -3266,6 +3312,11 @@ namespace Ale.VnFramework
         )
         {
             if (!actorPrefabLoadData.PrefabInstance) return;
+            if (TryHoldWhileHidden(actorFieldTitleName, actorPrefabLoadData.PrefabInstance,
+                    actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam)) return;
+            // 离开期间记着没出场、宿主又自己开了新对话的：先出场
+            if (_hiddenActorAnims.TryGetValue(actorFieldTitleName, out var hiddenAnimParam))
+                InitActorPrefab(actorFieldTitleName, actorPrefabLoadData, null, null, null, hiddenAnimParam);
 
             // 获取 角色预制体 实例的 Transform
             var actorTrans = actorPrefabLoadData.PrefabInstance.transform;
@@ -3341,6 +3392,7 @@ namespace Ale.VnFramework
         /// </summary>
         private void FadeOutActorsAndEffects()
         {
+            _isStageHidden = true;
             foreach (var kvp in _mapActorAnimator)
             {
                 var data = kvp.Value;
@@ -3366,12 +3418,20 @@ namespace Ale.VnFramework
         /// 淡入 所有角色和特效。
         /// 若预制体带有 VnActorAnimator 则执行淡入动画；
         /// 否则为普通预制体，直接设置激活。
+        /// 隐藏期间该出场而没出场的，在这里出场；延时还没到点的，继续等。
         /// </summary>
         private void FadeInActorsAndEffects()
         {
+            _isStageHidden = false;
             foreach (var kvp in _mapActorAnimator)
             {
                 var data = kvp.Value;
+                if (_hiddenActorAnims.TryGetValue(kvp.Key, out var actorAnimParam))
+                {
+                    InitActorPrefab(kvp.Key, data, null, null, null, actorAnimParam);
+                    continue;
+                }
+                if (_actorInitDelayTweens.TryGetValue(kvp.Key, out var delayTween) && delayTween.IsActive) continue;
                 if (data.ActorAnimator)
                 {
                     // 有 VnActorAnimator，尝试淡入
