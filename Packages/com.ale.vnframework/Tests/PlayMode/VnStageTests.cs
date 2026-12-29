@@ -741,9 +741,9 @@ namespace Ale.VnFramework.Tests
             Assert.AreEqual(1f, Shown(), "重新初始化的，没有状态也照常出现");
         }
 
-        // 宿主在动画后端的事件里又写空：外层那一组照样加上了，角色看得见，回来也要看得见
+        // 宿主在动画后端的事件里又写空或换状态：外层那一组照样加上了，角色看得见，回来也要看得见
         [UnityTest]
-        public IEnumerator EmptiedInsideASwitch_LeaveAndReturn_StillShows([Values] bool isInit)
+        public IEnumerator ChangedInsideASwitch_LeaveAndReturn_StillShows([Values] bool isInit, [Values("", "idle")] string inside)
         {
             _rig = new VnTestRig();
             _hero.transform.SetParent(_rig.Manager.transform, false);
@@ -756,7 +756,7 @@ namespace Ale.VnFramework.Tests
             int count = 0;
             animator.OnStopped = () =>
             {
-                if (count++ == 0) actor.SwitchStateArray(new string[0]);
+                if (count++ == 0) actor.SwitchStateArray(new[] { inside });
             };
             if (isInit) actor.ExecuteInit(Vector3.zero, Vector3.zero, Vector3.one, new[] { "smile" });
             else actor.SwitchStateArray(new[] { "smile" });
@@ -769,6 +769,22 @@ namespace Ale.VnFramework.Tests
             actor.FadeIn();
             yield return new WaitForSeconds(0.4f);
             Assert.AreEqual(1f, Shown());
+
+            actor.RemoveState("idle"); // 还剩外层那一个
+            yield return new WaitForSeconds(0.4f);
+            actor.FadeOut();
+            yield return new WaitForSeconds(0.4f);
+            actor.FadeIn();
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual(1f, Shown(), "还有状态的角色");
+
+            actor.SwitchStateArray(new string[0]); // 之后正常写空，照样要记得
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual(0f, Shown());
+            actor.FadeOut();
+            yield return new WaitForSeconds(0.4f);
+            actor.FadeIn();
+            yield return StaysHidden(0.4f, "后来又正常写空的角色");
         }
 
         [UnityTest]

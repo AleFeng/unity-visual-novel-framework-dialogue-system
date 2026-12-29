@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.Serialization;
 using Ale.Toolkit.Runtime;
@@ -156,7 +157,9 @@ namespace Ale.VnFramework
             // 一次性订阅：立刻退订，避免同槽位反复 Init 时委托堆积
             animator.OnInitComplete -= OnAnimatorInitComplete;
 
-            RecordStates(_pendingInitStates);
+            var states = _pendingInitStates ?? Array.Empty<string>();
+            _pendingInitStates = null;
+            RecordStates(states);
 
             // 先切状态、后淡入，⚠️ 顺序不能调换：移除旧状态时，没有状态在用的渲染器会开始淡出。
             // 淡入排在前面会被它打断，角色最后看不见（同槽位重复 Init、新状态为空时必中）；
@@ -164,9 +167,9 @@ namespace Ale.VnFramework
             //
             // 切换用差集而非「全清再重放」：首次初始化时 AnimatorBase.Start 已按同一组应用过，
             // 这里两个循环都空转；同槽位重复 Init 时，同名循环动画不会被重头拉起、不会跳帧。
-            animator.SwitchAnimStateArray(_pendingInitStates ?? Array.Empty<string>());
-            _pendingInitStates = null;
-            _isEmptied = false; // 赶在切换之后：切换触发的事件里可能写空过，下面照样淡入
+            animator.SwitchAnimStateArray(states);
+            RecordStatesAgain(states);
+            _isEmptied = false; // 没有状态的也照样淡入
 
             // 淡入显示。无条件调用：目标状态为空、或状态名在动画数据表里查不到时，
             // AddAnimState 不会淡入任何东西，只有这一行能保证角色最终可见。
@@ -485,8 +488,7 @@ namespace Ale.VnFramework
             {
                 if (actorAnims != null) RecordStates(actorAnims);
                 if (actorAnimator) actorAnimator.SwitchAnimStateArray(actorAnims);
-                // 切换触发的事件里写空过的，动画系统照样把这一组加上、角色仍看得见。拿不准时宁可照常淡入
-                if (actorAnims != null && Array.Exists(actorAnims, x => !string.IsNullOrEmpty(x))) _isEmptied = false;
+                RecordStatesAgain(actorAnims);
                 KeepHidden();
             });
 
@@ -522,6 +524,12 @@ namespace Ale.VnFramework
                 foreach (var state in states)
                     if (!string.IsNullOrEmpty(state)) _states.Add(state);
             _isEmptied = _states.Count == 0 && (hadStates || _isEmptied);
+        }
+
+        // 切换触发的事件里写空或换过状态的，动画系统照样把外层这一组加上：补记回来
+        private void RecordStatesAgain(string[] states)
+        {
+            if (states != null) RecordStates(new List<string>(_states).Concat(states));
         }
 
         // 隐藏着时加状态，动画系统会照常淡入：当场再淡回去，动画留着

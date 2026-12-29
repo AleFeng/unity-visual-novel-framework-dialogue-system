@@ -966,7 +966,7 @@ public class VnActorAnimator : MonoBehaviour
 | `void RunWhenReady(Action action)` | 就绪则**同步立即**执行；否则挂起，按登记顺序执行一次。从未 `ExecuteInit` 过则永不执行。 |
 | `void ExecuteInit(Vector3 toPos, Vector3 toRot, Vector3 toScale, string[] toStateArray)` | 落位 → 激活 → 就绪后淡入并切到目标状态。`toStateArray` 传 `null` = 沿用预制体自身初始状态；传**空数组** = 明确不进入任何状态。会先 `StopAllAnims()` 并掐掉在途补间。 |
 | `void ExecuteDestroy(Action onComplete = null)` | 销毁。按「动画淡出」与「粒子生命期」取较大者延迟；`onComplete` 在对象已销毁后仍会触发。重复调用只算第一次，之后的忽略、回调也不会来；剧情里加载的角色由管理器销毁，不要自己调，否则资源少卸载一次。 |
-| `bool FadeOut()` / `bool FadeIn()` | 临时隐藏 / 恢复，不销毁。返回值 = **是否由本方法处理了**（无动画器也无粒子的普通预制体返回 false，需外部自行 SetActive）。隐藏期间换状态不会露面，到 `FadeIn()` 或重新 `ExecuteInit` 才出现。 |
+| `bool FadeOut()` / `bool FadeIn()` | 临时隐藏 / 恢复，不销毁。返回值 = **是否由本方法处理了**（无动画器也无粒子的普通预制体返回 false，需外部自行 SetActive）。隐藏期间换状态不会露面，到 `FadeIn()` 或重新 `ExecuteInit` 才出现。状态已经清空的，`FadeIn()` 只恢复粒子，等加了状态才出现。 |
 
 **位移 / 旋转 / 缩放**（速度制，不是时长制）
 
