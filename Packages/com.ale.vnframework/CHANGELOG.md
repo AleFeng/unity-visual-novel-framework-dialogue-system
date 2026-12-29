@@ -9,7 +9,7 @@
 > `PixelCrushers.DialogueSystem.VnStoryFramework` → `Ale.VnFramework`。脚本 `.meta` 的 GUID 全部保留，
 > 既有场景与预制体的组件引用不受影响。**升级前请先读下方「⚠ 前置条件」。**
 
-## [1.12.4] - 未发布
+## [1.12.4] - 2026-12-29
 
 **动画写空藏起来的角色与特效，离开剧情再回来不再自己冒出来**。剧本不用改，最低依赖版本不变；自己调 `VnActorAnimator.FadeIn()` 的宿主看下面的「变更」。
 
