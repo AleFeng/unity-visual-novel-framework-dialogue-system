@@ -1173,7 +1173,7 @@ public void RefreshTypewriterSpeed();
 public void StopAllTypewriters();
 public bool IsAnyTypewriterPlaying();
 public bool IsLineVoicePlaying();
-public bool IsLoadingAssets { get; }   // 资源加载中，此时不应推进对话
+public bool IsLoadingAssets { get; }   // 资源加载中。自动推进对话的要等它；玩家自己点继续不拦
 public Canvas UiCanvas { get; }
 ```
 

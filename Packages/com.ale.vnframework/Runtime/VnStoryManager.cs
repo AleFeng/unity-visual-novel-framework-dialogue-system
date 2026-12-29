@@ -38,6 +38,25 @@ namespace Ale.VnFramework
         /// </summary>
         public VnActorAnimator ActorAnimator;
     }
+
+    /// <summary>一次在途的预制体加载。加载途中翻到的句子依次记在里面，加载完一起写上。</summary>
+    sealed class FActorLoadRequest
+    {
+        public string AssetAddress;
+        /// <summary>出场延时。加载途中又记上一句就归零：与加载完再翻一样，立刻出场。</summary>
+        public float Delay;
+        /// <summary>挂载锚点，只有头像用。</summary>
+        public Transform Anchor;
+        public readonly List<FActorLineParam> Lines = new List<FActorLineParam>();
+    }
+
+    /// <summary>一句里对角色写的参数，没写的字段为 null。</summary>
+    struct FActorLineParam
+    {
+        /// <summary>这一句写了预制体名。</summary>
+        public bool IsInit;
+        public string Pos, Rotate, Scale, Anim;
+    }
     
     /// <summary>
     /// Vn故事系统 管理器组件。
@@ -1750,17 +1769,9 @@ namespace Ale.VnFramework
             requests = new List<Action<UnityEngine.Object>> { request };
             _dicPendingCallbacks[assetAddress] = requests;
 
-            // 加载中，禁止跳过对话。
-            // 注意：直接模式（未启用 ATK_ADDRESSABLE）下 ToolkitAssets 是同步回调，下面的回调
-            // 会在同一调用栈内把它改回 true——本守卫因而实际不生效，且每次请求都会把继续按钮
-            // 关一次再开一次。接上真正的异步后端后语义自然恢复，故此处不改逻辑。
-            SetContinueButtonActive(false);
-
             ToolkitAssets.LoadByAddress<T>(assetAddress, asset =>
             {
                 _dicPendingCallbacks.Remove(assetAddress);
-                // 恢复允许跳过对话
-                if (_dicPendingCallbacks.Count == 0) SetContinueButtonActive(true);
 
                 // 加载失败时回调传入 null：不入缓存、不加计数、也不释放（后端没持有过句柄），但仍然回调，
                 // 让调用方走自己的失败分支。若把 null 写进 _dicLoadedAssets，该地址就再也不会重试加载。
@@ -1916,40 +1927,20 @@ namespace Ale.VnFramework
         }
 
         #region 继续按钮
-        // 继续按钮组件列表
+        // 继续按钮组件列表。只用来认焦点，显隐由 Dialogue System 自己管
         private readonly List<Button> _dialogueContinueButtons = new List<Button>();
         internal bool IsContinueButton(GameObject target) => _dialogueContinueButtons.Exists(b => b && b.gameObject == target);
-        // 继续按钮 激活状态
-        private bool _continueButtonisActive = true;
         
         /// <summary>
         /// 是否正在加载演出资源。
         ///
-        /// <para>自动播放与快进必须看这个门：它为 true 时继续按钮是被藏起来的，
-        /// 语义就是「资源还没到位，别往下翻」。绕过按钮直接调 <c>OnContinueConversation()</c>
-        /// 的话，这道守卫就作废了，会跳过尚未加载完的演出。</para>
+        /// <para>自动播放、快进与跳到选项必须看这个门：它为 true 时演出还没到位，别往下翻。
+        /// 玩家自己点继续不拦，加载途中翻过去的句子会在加载完时补上。</para>
         ///
         /// <para>⚠️ 未开启 <c>ATK_ADDRESSABLE</c> 的直接模式下 <c>ToolkitAssets</c> 是同步回调，
-        /// 计数器在 <c>LoadAsset</c> 返回前就已清空，本属性实际恒为 false——
-        /// 也就是说这道门<b>在直接模式下测不出来</b>，接上异步 Addressables 后端后要重新验证。</para>
+        /// <c>LoadAsset</c> 返回前就已加载完，本属性实际恒为 false。</para>
         /// </summary>
-        public bool IsLoadingAssets => !_continueButtonisActive;
-
-        /// <summary>
-        /// 设置 继续按钮 激活状态
-        /// </summary>
-        /// <param name="active"></param>
-        private void SetContinueButtonActive(bool active)
-        {
-            // 状态未变化时，直接返回
-            if (_continueButtonisActive == active) return;
-            _continueButtonisActive = active;
-            
-            foreach (var btn in _dialogueContinueButtons)
-            {
-                btn.gameObject.SetActive(active);
-            }
-        }
+        public bool IsLoadingAssets => _dicPendingCallbacks.Count > 0;
         #endregion
         
         #region 打字机
@@ -2179,8 +2170,8 @@ namespace Ale.VnFramework
         private string _dialogueHeadPrefabName;
         // 延迟显示的补间句柄。卸载时必须 Kill——否则实例已经销毁，回调还会去初始化一个空引用。
         private ToolkitTweenHandle _dialogueHeadPrefabDelayTween;
-        // 头像最近一次加载 / 卸载请求的序号。加载回来时序号已变即视为过期，丢弃结果（原因同 _actorSlotRequestSerial）。
-        private int _dialogueHeadPrefabRequestSerial;
+        // 头像在途的加载请求。加载回来时已经不是它的即视为过期，丢弃结果（原因同 _actorLoadRequests）。
+        private FActorLoadRequest _dialogueHeadLoadRequest;
 
         /// <summary>
         /// 对话行 头像预制体变化。
@@ -2308,27 +2299,42 @@ namespace Ale.VnFramework
                 return;
             }
 
+            // 同一个头像还在加载：把这一句记上，加载完一起写
+            var request = _dialogueHeadLoadRequest;
+            if (request != null && request.AssetAddress == headAssetPrefabAddress)
+            {
+                request.Delay = 0f;
+                request.Anchor = anchor;
+                request.Lines.Add(new FActorLineParam { Anim = headAnimParam });
+                return;
+            }
+
             // 换人了：先卸载旧的，再加载新的
             UnloadDialogueHeadPrefab();
             _dialogueHeadPrefabName = headAssetPrefab;
 
             LogVerbose($"剧情演出 >> 加载头像预制体 '{headAssetPrefab}'。");
 
-            var requestSerial = ++_dialogueHeadPrefabRequestSerial;
+            request = new FActorLoadRequest { AssetAddress = headAssetPrefabAddress, Delay = delay, Anchor = anchor };
+            request.Lines.Add(new FActorLineParam { Anim = headAnimParam });
+            _dialogueHeadLoadRequest = request;
 
             LoadAsset<GameObject>(headAssetPrefabAddress, (headPrefab) =>
             {
+                bool isCurrent = _dialogueHeadLoadRequest == request;
+                if (isCurrent) _dialogueHeadLoadRequest = null;
+
                 if (!headPrefab)
                 {
                     // 加载失败这里**不能**调 UnloadAsset：LoadAsset 在失败路径上既没入缓存也没加计数
                     // （见 LoadAsset 的回调），补一次卸载会把别人的计数扣掉。
                     Debug.LogWarning($"剧情演出 >> 头像预制体 '{headAssetPrefab}' 加载失败。请检查名称是否正确。");
-                    if (requestSerial == _dialogueHeadPrefabRequestSerial) _dialogueHeadPrefabName = null;
+                    if (isCurrent) _dialogueHeadPrefabName = null;
                     return;
                 }
 
                 // 过期的请求：加载期间头像已被卸载、换了人，或对话已结束
-                if (requestSerial != _dialogueHeadPrefabRequestSerial)
+                if (!isCurrent)
                 {
                     LogVerbose($"剧情演出 >> 头像预制体 '{headAssetPrefab}' 加载完成时头像已变更，放弃本次显示。");
                     UnloadAsset(headAssetPrefabAddress);
@@ -2337,7 +2343,7 @@ namespace Ale.VnFramework
 
                 // 锚点可能在异步加载期间失效（对话已结束、面板被销毁）。此时实例化出来的头像
                 // 会挂到场景根上，再也不会被面板的显隐带走，也没人负责销毁它。
-                if (!anchor)
+                if (!request.Anchor)
                 {
                     LogVerbose($"剧情演出 >> 头像预制体 '{headAssetPrefab}' 加载完成时锚点已失效，放弃本次显示。");
                     UnloadAsset(headAssetPrefabAddress);
@@ -2346,7 +2352,7 @@ namespace Ale.VnFramework
 
                 // 实例化到锚点下。第三个参数 false = 保留预制体的**局部**变换：
                 // 这是 UI 预制体，位置尺寸由它自己的 RectTransform 决定，不能按世界坐标摆。
-                var headPrefabInstance = Instantiate(headPrefab, anchor, false);
+                var headPrefabInstance = Instantiate(headPrefab, request.Anchor, false);
                 headPrefabInstance.SetActive(false); // 等 InitDialogueHeadPrefab 激活（延时期间也靠它藏住）
 
                 // 头像动画组件。缺失是受支持的降级形态——静态图头像本就不需要它，
@@ -2366,14 +2372,17 @@ namespace Ale.VnFramework
                 _dialogueHeadPrefabLoadData = loadData;
                 ApplyPlaybackRateToNewInstance(headPrefabInstance);
 
-                if (delay > 0f)
+                if (request.Delay > 0f)
                 {
-                    _dialogueHeadPrefabDelayTween = VnTween.DelayedCall(delay,
+                    _dialogueHeadPrefabDelayTween = VnTween.DelayedCall(request.Delay,
                         () => InitDialogueHeadPrefab(loadData, headAnimParam), unscaled: false);
                 }
                 else
                 {
                     InitDialogueHeadPrefab(loadData, headAnimParam);
+                    // 加载途中翻过去的几句，依次写上
+                    for (int i = 1; i < request.Lines.Count; i++)
+                        SetDialogueHeadPrefabAnim(loadData, request.Lines[i].Anim);
                 }
             });
         }
@@ -2450,7 +2459,7 @@ namespace Ale.VnFramework
             // 先掐掉在途的延迟显示：实例马上要销毁了，回调再去 Init 就是操作空引用。
             _dialogueHeadPrefabDelayTween.Kill();
             // 作废在途的加载：还没加载回来时下面的记录是空的，会直接返回
-            _dialogueHeadPrefabRequestSerial++;
+            _dialogueHeadLoadRequest = null;
             _dialogueHeadPrefabName = null;
 
             var loadData = _dialogueHeadPrefabLoadData;
@@ -2916,28 +2925,18 @@ namespace Ale.VnFramework
         private readonly Dictionary<string, FActorPrefabLoadData> _mapActorAnimator = new Dictionary<string, FActorPrefabLoadData>();
         // 延时出场中的槽位。key=字段标题，value=延时句柄
         private readonly Dictionary<string, ToolkitTweenHandle> _actorInitDelayTweens = new Dictionary<string, ToolkitTweenHandle>();
-        // 各槽位最近一次加载 / 卸载请求的序号。key=字段标题。
+        // 各槽位在途的加载请求。key=字段标题。
         // 加载是异步的，在途期间映射表里还没有该槽位：此时发出的卸载、换预制体或对话结束都扫不到它，
         // 加载回来后实例照样挂进槽位，成了没人管的孤儿（同一帧连推多句时必现）。
-        // 故每次请求都递增序号，加载回来时序号已变即视为过期，丢弃结果。
-        private readonly Dictionary<string, int> _actorSlotRequestSerial = new Dictionary<string, int>();
+        // 故卸载时从这里拿掉、换预制体时顶掉，加载回来时已经不是它的即视为过期，丢弃结果。
+        private readonly Dictionary<string, FActorLoadRequest> _actorLoadRequests = new Dictionary<string, FActorLoadRequest>();
 
         // 角色与特效正隐藏着：离开、收场时记上，回来、清场或开始新的对话时去掉。
         // 不能直接看 _isVnStoryStarted：宿主绕过 StartVnStory、自己开对话的，角色本来就要显示。
         private bool _isStageHidden;
-        // 隐藏期间要出场的槽位，等回来时再出场。key=字段标题，value=角色动画参数；位姿已经直接写在实例上
-        private readonly Dictionary<string, string> _hiddenActorAnims = new Dictionary<string, string>();
-
-        /// <summary>
-        /// 作废该槽位所有在途的加载请求，返回新的请求序号。
-        /// </summary>
-        /// <param name="actorFieldTitleName">角色 字段标题</param>
-        private int BumpActorSlotRequest(string actorFieldTitleName)
-        {
-            var serial = _actorSlotRequestSerial.GetValueOrDefault(actorFieldTitleName, 0) + 1;
-            _actorSlotRequestSerial[actorFieldTitleName] = serial;
-            return serial;
-        }
+        // 已经加载好、还没出场的槽位（等延时，或隐藏着、等回来）。key=字段标题。
+        // value=动画参数：第一项用来初始化，后面的依次切换；位姿已经直接写在实例上
+        private readonly Dictionary<string, List<string>> _waitingActorAnims = new Dictionary<string, List<string>>();
 
         /// <summary>
         /// 对话行 角色变化
@@ -3003,10 +3002,7 @@ namespace Ale.VnFramework
             _isStageHidden = false;
 
             // 作废所有槽位在途的加载：它们还不在映射表里，下面的卸载循环扫不到
-            foreach (var slot in new List<string>(_actorSlotRequestSerial.Keys))
-            {
-                BumpActorSlotRequest(slot);
-            }
+            _actorLoadRequests.Clear();
 
             // 卸载 所有角色预制体。
             // 先快照键：UnloadActorPrefab 会从 _mapActorAnimator 里移除条目，不能直接对字典遍历。
@@ -3077,18 +3073,38 @@ namespace Ale.VnFramework
                 }
             }
             
+            var line = new FActorLineParam
+            {
+                IsInit = !string.IsNullOrEmpty(actorAssetPrefab),
+                Pos = actorPosParam, Rotate = actorRotateParam, Scale = actorScaleParam, Anim = actorAnimParam
+            };
+
+            // 该槽位还在加载，本行仍留着这个角色：把这一句记上，加载完一起写
+            if (_actorLoadRequests.TryGetValue(actorFieldTitleName, out var request) &&
+                (!line.IsInit || request.AssetAddress == actorAssetPrefabAddress))
+            {
+                request.Delay = 0f;
+                request.Lines.Add(line);
+                return;
+            }
+
             // 角色预制体名称 为空时，直接返回
-            if (string.IsNullOrEmpty(actorAssetPrefab)) return;
+            if (!line.IsInit) return;
 
             // 日志输出
             LogVerbose($"剧情演出 >> 加载Actor预制体 '{actorAssetPrefab}'。");
 
-            // 本次请求的序号。顺带作废该槽位之前在途的请求（例如上一行的同一预制体还没加载回来）
-            var requestSerial = BumpActorSlotRequest(actorFieldTitleName);
+            // 记下本次请求。顺带作废该槽位之前在途的请求（例如上一行的另一个预制体还没加载回来）
+            request = new FActorLoadRequest { AssetAddress = actorAssetPrefabAddress, Delay = delay };
+            request.Lines.Add(line);
+            _actorLoadRequests[actorFieldTitleName] = request;
 
             // 加载角色预制体
             Action<GameObject> onAssetLoaded = (asset) =>
             {
+                bool isCurrent = _actorLoadRequests.TryGetValue(actorFieldTitleName, out var current) && current == request;
+                if (isCurrent) _actorLoadRequests.Remove(actorFieldTitleName);
+
                 // 预制体类型为GameObject时，直接使用
                 var actorPrefab = asset;
                 if (!actorPrefab)
@@ -3099,7 +3115,7 @@ namespace Ale.VnFramework
 
                 // 过期的请求：加载期间该槽位已被卸载、换了别的预制体，或对话已结束。
                 // 不实例化；LoadAsset 已为这次请求加过引用计数，这里放掉
-                if (_actorSlotRequestSerial.GetValueOrDefault(actorFieldTitleName, 0) != requestSerial)
+                if (!isCurrent)
                 {
                     LogVerbose($"剧情演出 >> Actor预制体 '{actorAssetPrefab}' 加载完成时槽位已变更，放弃本次显示。");
                     UnloadAsset(actorAssetPrefabAddress);
@@ -3128,17 +3144,17 @@ namespace Ale.VnFramework
                 _mapActorAnimator[actorFieldTitleName] = actorAnimsLoadData;
                 ApplyPlaybackRateToNewInstance(actorPrefabInstance);
                 
-                if (delay > 0f)
+                // 依次写上这一句与加载途中翻过去的几句，再出场
+                foreach (var requestLine in request.Lines)
+                    WriteWaitingActorLine(actorFieldTitleName, actorPrefabInstance, requestLine);
+                if (request.Delay > 0f)
                 {
-                    // 延迟设置角色预制体
-                    _actorInitDelayTweens[actorFieldTitleName] = VnTween.DelayedCall(delay,
-                        () => InitActorPrefab(actorFieldTitleName, actorAnimsLoadData, actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam),
-                        unscaled: false);
+                    _actorInitDelayTweens[actorFieldTitleName] = VnTween.DelayedCall(request.Delay,
+                        () => ShowWaitingActor(actorFieldTitleName, actorAnimsLoadData), unscaled: false);
                 }
                 else
                 {
-                    // 设置角色预制体
-                    InitActorPrefab(actorFieldTitleName, actorAnimsLoadData, actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam);
+                    ShowWaitingActor(actorFieldTitleName, actorAnimsLoadData);
                 }
             };
             
@@ -3153,10 +3169,10 @@ namespace Ale.VnFramework
         private void UnloadActorPrefab(string actorFieldTitleName)
         {
             // 先作废该槽位在途的加载：还没加载回来时映射表里没有条目，下面会直接返回
-            BumpActorSlotRequest(actorFieldTitleName);
+            _actorLoadRequests.Remove(actorFieldTitleName);
             // 取消还没到点的延时出场
             if (_actorInitDelayTweens.TryGetValue(actorFieldTitleName, out var delayTween)) delayTween.Kill();
-            _hiddenActorAnims.Remove(actorFieldTitleName);
+            _waitingActorAnims.Remove(actorFieldTitleName);
 
             if (!_mapActorAnimator.TryGetValue(actorFieldTitleName, out var actorPrefabLoadData)) return;
 
@@ -3212,26 +3228,55 @@ namespace Ale.VnFramework
         
         #region 角色 设置参数
         /// <summary>
-        /// 隐藏期间，还没出场或已停用的实例不能激活：位姿直接写上，动画先记着，回来时再出场。
-        /// 有动画的角色出过场后一直激活着，不归这里管，由 <see cref="VnActorAnimator"/> 自己保持隐藏。
+        /// 给还没出场的实例写上一句：位姿直接写在实例上，动画先记着，由 <see cref="ShowWaitingActor"/> 出场时用。
         /// </summary>
-        /// <returns>是否已经这样处理了。</returns>
-        private bool TryHoldWhileHidden(string actorFieldTitleName, GameObject instance,
-            string actorPosParam, string actorRotateParam, string actorScaleParam, string actorAnimParam)
+        private void WriteWaitingActorLine(string actorFieldTitleName, GameObject instance, FActorLineParam line)
         {
-            if (!_isStageHidden || instance.activeSelf) return false;
-
             var actorTrans = instance.transform;
             VnTween.Kill(actorTrans, complete: true); // 停用前还没走完的位移，不能再盖掉这里写的
-            ParseVector3AndFloat(actorPosParam, out var toPos, out var _, actorTrans.position);
-            ParseVector3AndFloat(actorRotateParam, out var toRot, out var _, actorTrans.rotation.eulerAngles);
-            ParseVector3AndFloat(actorScaleParam, out var toScale, out var _, actorTrans.localScale);
+            ParseVector3AndFloat(line.Pos, out var toPos, out var _, actorTrans.position);
+            ParseVector3AndFloat(line.Rotate, out var toRot, out var _, actorTrans.rotation.eulerAngles);
+            ParseVector3AndFloat(line.Scale, out var toScale, out var _, actorTrans.localScale);
             actorTrans.SetPositionAndRotation(toPos, Quaternion.Euler(toRot));
             actorTrans.localScale = toScale;
 
-            // 这一句没写动画的，沿用之前记下的
-            if (actorAnimParam != null || !_hiddenActorAnims.ContainsKey(actorFieldTitleName))
-                _hiddenActorAnims[actorFieldTitleName] = actorAnimParam;
+            if (!_waitingActorAnims.TryGetValue(actorFieldTitleName, out var anims))
+                _waitingActorAnims[actorFieldTitleName] = anims = new List<string> { null };
+            // 又写了一遍预制体的，等于重新初始化：没写动画就回到最初那一组，与已经出场的一致。
+            // 又换了动画的，前面几次切换用不着了；写空的要留着前面的：本来没有状态的，切换到空不会隐藏
+            if (line.IsInit || !string.IsNullOrEmpty(line.Anim)) anims.RemoveRange(1, anims.Count - 1);
+            if (line.Anim == null) return;
+            if (line.IsInit) anims[0] = line.Anim;
+            else anims.Add(line.Anim);
+        }
+
+        /// <summary>
+        /// 让加载好、还没出场的角色出场。正隐藏着的不动，等回来时再出场。
+        /// </summary>
+        private void ShowWaitingActor(string actorFieldTitleName, FActorPrefabLoadData actorPrefabLoadData)
+        {
+            if (_isStageHidden || !_waitingActorAnims.TryGetValue(actorFieldTitleName, out var anims)) return;
+            _waitingActorAnims.Remove(actorFieldTitleName);
+
+            InitActorPrefab(actorFieldTitleName, actorPrefabLoadData, null, null, null, anims[0]);
+            // 不能只用最后一组去初始化：初始化写空是“不进入任何状态、照样显示”，切换到空才是隐藏
+            for (int i = 1; i < anims.Count; i++)
+                SetActorPrefab(actorFieldTitleName, actorPrefabLoadData, null, null, null, anims[i]);
+        }
+
+        /// <summary>
+        /// 隐藏期间，还没出场或已停用的实例不能激活：先写上，回来时再出场。
+        /// 有动画的角色出过场后一直激活着，不归这里管，由 <see cref="VnActorAnimator"/> 自己保持隐藏。
+        /// </summary>
+        /// <returns>是否已经这样处理了。</returns>
+        private bool TryHoldWhileHidden(string actorFieldTitleName, GameObject instance, bool isInit,
+            string actorPosParam, string actorRotateParam, string actorScaleParam, string actorAnimParam)
+        {
+            if (!_isStageHidden || instance.activeSelf) return false;
+            WriteWaitingActorLine(actorFieldTitleName, instance, new FActorLineParam
+            {
+                IsInit = isInit, Pos = actorPosParam, Rotate = actorRotateParam, Scale = actorScaleParam, Anim = actorAnimParam
+            });
             return true;
         }
 
@@ -3255,9 +3300,9 @@ namespace Ale.VnFramework
         )
         {
             if (!actorPrefabLoadData.PrefabInstance) return;
-            if (TryHoldWhileHidden(actorFieldTitleName, actorPrefabLoadData.PrefabInstance,
+            if (TryHoldWhileHidden(actorFieldTitleName, actorPrefabLoadData.PrefabInstance, true,
                     actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam)) return;
-            _hiddenActorAnims.Remove(actorFieldTitleName);
+            _waitingActorAnims.Remove(actorFieldTitleName);
 
             // 获取 角色预制体 实例的 Transform
             var actorTrans = actorPrefabLoadData.PrefabInstance.transform;
@@ -3312,11 +3357,10 @@ namespace Ale.VnFramework
         )
         {
             if (!actorPrefabLoadData.PrefabInstance) return;
-            if (TryHoldWhileHidden(actorFieldTitleName, actorPrefabLoadData.PrefabInstance,
+            if (TryHoldWhileHidden(actorFieldTitleName, actorPrefabLoadData.PrefabInstance, false,
                     actorPosParam, actorRotateParam, actorScaleParam, actorAnimParam)) return;
             // 离开期间记着没出场、宿主又自己开了新对话的：先出场
-            if (_hiddenActorAnims.TryGetValue(actorFieldTitleName, out var hiddenAnimParam))
-                InitActorPrefab(actorFieldTitleName, actorPrefabLoadData, null, null, null, hiddenAnimParam);
+            ShowWaitingActor(actorFieldTitleName, actorPrefabLoadData);
 
             // 获取 角色预制体 实例的 Transform
             var actorTrans = actorPrefabLoadData.PrefabInstance.transform;
@@ -3426,12 +3470,12 @@ namespace Ale.VnFramework
             foreach (var kvp in _mapActorAnimator)
             {
                 var data = kvp.Value;
-                if (_hiddenActorAnims.TryGetValue(kvp.Key, out var actorAnimParam))
+                if (_actorInitDelayTweens.TryGetValue(kvp.Key, out var delayTween) && delayTween.IsActive) continue;
+                if (_waitingActorAnims.ContainsKey(kvp.Key))
                 {
-                    InitActorPrefab(kvp.Key, data, null, null, null, actorAnimParam);
+                    ShowWaitingActor(kvp.Key, data);
                     continue;
                 }
-                if (_actorInitDelayTweens.TryGetValue(kvp.Key, out var delayTween) && delayTween.IsActive) continue;
                 if (data.ActorAnimator)
                 {
                     // 有 VnActorAnimator，尝试淡入

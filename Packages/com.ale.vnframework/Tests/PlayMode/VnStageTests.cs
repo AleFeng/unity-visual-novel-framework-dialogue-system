@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Reflection;
+using Ale.AnimSimulatorSystem;
 using Ale.Toolkit.Runtime;
 using NUnit.Framework;
 using PixelCrushers.DialogueSystem;
@@ -346,6 +347,233 @@ namespace Ale.VnFramework.Tests
                 if (hasAnimator) Assert.AreEqual("smile", Hero().GetComponent<FakeAnimator>().Played[^1]);
             }
             Object.DestroyImmediate(other);
+        }
+
+        // 第 1 句：位置 1|2|3、动画 idle。后面几句怎么写、最后该是什么样，加载完再翻与加载途中翻都一样
+        private static readonly string[] s_turnCases =
+        {
+            "什么都没写", "只写位置X", "旋转与缩放", "换动画", "换两次动画", "动画写空", "动画写空又写上", "再写同一个",
+            "换动画后再写同一个", "再写同一个且动画写空", "从空的开始又换过动画写空"
+        };
+
+        private static string[][] LinesOf(string turnCase, string slot)
+        {
+            var again = VnTestRig.Line(slot + "Prefab", "hero");
+            var smile = VnTestRig.Line(slot + "Anim", "smile");
+            var empty = VnTestRig.Line(slot + "Anim", "");
+            switch (turnCase)
+            {
+                case "只写位置X": return new[] { VnTestRig.Line(slot + "Pos", "1.5"), VnTestRig.Line(slot + "Pos", "|2.5") };
+                case "旋转与缩放": return new[] { VnTestRig.Line(slot + "Rotate", "0|0|45"), VnTestRig.Line(slot + "Scale", "1.2|1.2") };
+                case "换动画": return new[] { smile };
+                case "换两次动画": return new[] { smile, VnTestRig.Line(slot + "Anim", "idle") };
+                case "动画写空": return new[] { smile, empty, VnTestRig.Line(slot + "Pos", "1.5") };
+                case "动画写空又写上": return new[] { empty, smile };
+                case "从空的开始又换过动画写空": return new[] { VnTestRig.Line(slot + "Prefab", "hero", slot + "Anim", ""), smile, empty };
+                case "再写同一个": return new[] { again };
+                case "换动画后再写同一个": return new[] { smile, again };
+                case "再写同一个且动画写空": return new[] { smile, VnTestRig.Line(slot + "Prefab", "hero", slot + "Anim", "") };
+                default: return new[] { VnTestRig.Line() };
+            }
+        }
+
+        private void AssertLatest(string turnCase)
+        {
+            var hero = Hero().transform;
+            Assert.AreEqual(turnCase == "只写位置X" ? new Vector3(1.5f, 2.5f, 3f) : new Vector3(turnCase == "动画写空" ? 1.5f : 1f, 2f, 3f), hero.position, "没写的分量沿用前面的");
+            Assert.AreEqual(turnCase == "旋转与缩放" ? 45f : 0f, hero.eulerAngles.z, 0.01f);
+            Assert.AreEqual(turnCase == "旋转与缩放" ? new Vector3(1.2f, 1.2f, 1f) : Vector3.one, hero.localScale);
+        }
+
+        [UnityTest]
+        public IEnumerator LinesTurnedWhileLoading_LookTheSameAsTurnedAfter([ValueSource(nameof(s_turnCases))] string turnCase,
+            [Values("加载完再翻", "加载途中翻")] string when, [Values("角色", "角色配了延时", "没有动画的特效配了延时")] string kind)
+        {
+            bool hasAnimator = kind.StartsWith("角色"), isLoading = when == "加载途中翻";
+            string slot = hasAnimator ? "Actor1" : "Effect1";
+            if (hasAnimator) AddAnimator();
+            var next = LinesOf(turnCase, slot);
+            var lines = new System.Collections.Generic.List<string[]> { VnTestRig.Line() };
+            lines.Add(VnTestRig.Line(slot + "Prefab", kind.EndsWith("延时") ? "hero|5" : "hero", slot + "Pos", "1|2|3", slot + "Anim", "idle"));
+            lines.AddRange(next);
+            Build(lines.ToArray());
+            yield return new WaitForSeconds(0.1f); // 躲开刚加载完卡顿的那一帧
+            _rig.Assets.IsManual = true;
+            _rig.Continue();
+            if (!isLoading) _rig.Assets.CompletePending();
+            foreach (var _ in next)
+            {
+                yield return new WaitForSeconds(isLoading ? 0.05f : 0.3f);
+                Assert.AreEqual(isLoading, _rig.Manager.IsLoadingAssets);
+                _rig.Continue();
+            }
+            if (isLoading)
+            {
+                foreach (var requests in _rig.Get<System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<System.Action<Object>>>>("_dicPendingCallbacks").Values)
+                    Assert.AreEqual(1, requests.Count, "不重新加载");
+                _rig.Assets.CompletePending();
+                Assert.IsTrue(Hero().activeSelf, "已经翻过页，不再等延时");
+                AssertLatest(turnCase); // 直接在最新的位置出场，不从旧位置滑过来
+            }
+
+            bool isHidden = hasAnimator && (turnCase == "动画写空" || turnCase == "从空的开始又换过动画写空");
+            if (isLoading && isHidden) yield return StaysHidden(0.5f, "写空了动画的不该露面");
+            else yield return new WaitForSeconds(0.5f);
+            AssertLatest(turnCase);
+            Assert.AreEqual(isHidden ? 0f : 1f, Shown());
+            if (hasAnimator)
+            {
+                var states = typeof(AnimatorBase).GetField("_listStateCurrent", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(Hero().GetComponent<FakeAnimator>());
+                CollectionAssert.AreEqual(turnCase.EndsWith("动画写空") ? new string[0] : turnCase == "换动画" || turnCase == "动画写空又写上" ? new[] { "smile" } : s_idle,
+                    (System.Collections.IEnumerable)states);
+            }
+            Assert.AreEqual(1, _rig.Assets.RefCount("hero"));
+
+            _rig.Manager.AbortVnStory();
+            yield return new WaitForSeconds(0.4f);
+            Assert.IsFalse(Hero());
+            Assert.AreEqual(0, _rig.Assets.RefCount("hero"));
+        }
+
+        [UnityTest]
+        public IEnumerator LeaveWhileLoading_ReturnShowsTheLatestLine([Values("翻页、离开、加载完", "离开、翻页、加载完", "离开、加载完、翻页")] string order,
+            [Values("普通", "有动画", "有动画且写空")] string kind)
+        {
+            bool isEmpty = kind == "有动画且写空";
+            if (kind != "普通") AddAnimator();
+            Build(VnTestRig.Line(), VnTestRig.Line("Actor1Prefab", "hero|0.2", "Actor1Pos", "1|2|3", "Actor1Anim", "idle"),
+                VnTestRig.Line("Actor1Pos", "5"), VnTestRig.Line("Actor1Anim", isEmpty ? "" : "smile"), VnTestRig.Line());
+            yield return new WaitForSeconds(0.1f);
+            _rig.Assets.IsManual = true;
+            _rig.Continue();
+            foreach (var step in order.Split('、'))
+            {
+                if (step == "翻页") for (int i = 0; i < 2; i++) _rig.Continue();
+                else if (step == "离开") _rig.Manager.StopVnStory(false);
+                else _rig.Assets.CompletePending();
+                yield return StaysHidden(0.3f, step);
+            }
+            Assert.IsFalse(Hero().activeSelf);
+
+            _rig.Manager.StartVnStory();
+            Assert.AreEqual(new Vector3(5f, 2f, 3f), Hero().transform.position);
+            if (isEmpty) yield return StaysHidden(0.4f, "最新一句把动画写空了");
+            else yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual(isEmpty ? 0f : 1f, Shown());
+            if (kind == "有动画") Assert.AreEqual("smile", Hero().GetComponent<FakeAnimator>().Played[^1]);
+            Assert.AreEqual(1, _rig.Assets.RefCount("hero"));
+
+            _rig.Manager.AbortVnStory();
+            yield return new WaitForSeconds(0.5f);
+            Assert.AreEqual(0, _rig.Assets.RefCount("hero"));
+        }
+
+        [UnityTest]
+        public IEnumerator SlotChangedWhileLoading_DropsWhatWasRecorded([Values("写空", "换掉", "作废", "换掉又换回来", "写空又写回来")] string how)
+        {
+            AddAnimator();
+            var other = new GameObject("other");
+            other.SetActive(false);
+            var change = VnTestRig.Line("Actor1Prefab", how.StartsWith("换掉") ? "other" : "");
+            Build(VnTestRig.Line("Actor1Prefab", "hero", "Actor1Pos", "1|2|3", "Actor1Anim", "smile"), VnTestRig.Line("Actor1Pos", "5"),
+                how == "作废" ? VnTestRig.Line() : change, how.EndsWith("回来") ? VnTestRig.Line("Actor1Prefab", "hero", "Actor1Pos", "|7") : VnTestRig.Line());
+            _rig.Assets.Available["other"] = other;
+            _rig.Manager.AbortVnStory();
+            yield return new WaitForSeconds(0.5f);
+            _rig.Assets.IsManual = true;
+            _rig.Player.Play("A");
+            for (int i = 0; i < 3; i++)
+            {
+                yield return null;
+                _rig.Continue();
+            }
+            if (how == "作废") _rig.Manager.AbortVnStory();
+            _rig.Assets.CompletePending();
+            yield return new WaitForSeconds(0.4f);
+
+            bool isBack = how.EndsWith("回来");
+            Assert.AreEqual(isBack, (bool)Hero());
+            Assert.AreEqual(isBack ? 1 : 0, _rig.Assets.RefCount("hero"));
+            Assert.AreEqual(how == "换掉" ? 1 : 0, _rig.Assets.RefCount("other"));
+            if (isBack)
+            {
+                Assert.AreEqual(new Vector3(0f, 7f, 0f), Hero().transform.position, "作废的那一次写过的位置不算");
+                CollectionAssert.AreEqual(s_idle, Hero().GetComponent<FakeAnimator>().Played, "动画也不算");
+            }
+            Object.DestroyImmediate(other);
+        }
+
+        [UnityTest]
+        public IEnumerator LoadFailed_LaterLineLoadsAgainFromScratch()
+        {
+            Build(VnTestRig.Line(), VnTestRig.Line("Actor1Prefab", "hero", "Actor1Pos", "1|2|3"), VnTestRig.Line("Actor1Pos", "5"),
+                VnTestRig.Line("Actor1Scale", "2"), VnTestRig.Line("Actor1Prefab", "hero", "Actor1Pos", "|7"));
+            yield return null;
+            _rig.Assets.Available.Remove("hero");
+            _rig.Assets.IsManual = true;
+            _rig.Continue();
+            _rig.Continue();
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("hero.*加载失败"));
+            _rig.Assets.CompletePending();
+            _rig.Assets.Available["hero"] = _hero;
+            _rig.Continue();
+            Assert.IsFalse(_rig.Manager.IsLoadingAssets, "没写预制体名的不会去加载");
+            _rig.Continue();
+            _rig.Assets.CompletePending();
+            Assert.IsTrue(Hero().activeSelf);
+            Assert.AreEqual(new Vector3(0f, 7f, 0f), Hero().transform.position);
+            Assert.AreEqual(Vector3.one, Hero().transform.localScale);
+            Assert.AreEqual(1, _rig.Assets.RefCount("hero"));
+        }
+
+        [UnityTest]
+        public IEnumerator HeadWrittenAgainWhileLoading_LooksTheSameAsAfter([Values(null, "idle", "")] string anim, [Values] bool isLoading, [Values(-1f, 5f)] float delay)
+        {
+            AddAnimator();
+            Build(VnTestRig.Line());
+            var first = new GameObject("first").transform;
+            var second = new GameObject("second").transform;
+            first.SetParent(_rig.Manager.transform);
+            second.SetParent(_rig.Manager.transform);
+            var load = typeof(VnStoryManager).GetMethod("LoadDialogueHeadPrefab", BindingFlags.Instance | BindingFlags.NonPublic);
+            yield return new WaitForSeconds(0.1f);
+            _rig.Assets.IsManual = true;
+            load.Invoke(_rig.Manager, new object[] { "hero", "hero", first, "smile", delay });
+            if (!isLoading) _rig.Assets.CompletePending();
+            yield return new WaitForSeconds(0.3f);
+            load.Invoke(_rig.Manager, new object[] { "hero", "hero", second, anim, delay });
+            _rig.Assets.CompletePending();
+            yield return new WaitForSeconds(0.4f);
+
+            Assert.AreEqual(0, first.childCount);
+            Assert.AreEqual(1, second.childCount, "挂在最新一句的位置");
+            var head = second.GetChild(0).GetComponent<FakeAnimator>();
+            Assert.IsTrue(head.gameObject.activeSelf);
+            Assert.AreEqual(anim == "" ? 0f : 1f, head.Alpha);
+            Assert.AreEqual(anim == "idle" ? "idle" : "smile", head.Played[^1], "没写动画的沿用上一句");
+            Assert.AreEqual(1, _rig.Assets.RefCount("hero"));
+
+            load.Invoke(_rig.Manager, new object[] { "other", "other", second, null, -1f });
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual(0, _rig.Assets.RefCount("hero"));
+        }
+
+        [UnityTest]
+        public IEnumerator ContinueButton_IsLeftToDialogueSystem([Values] bool isShown)
+        {
+            Build(VnTestRig.Line(), VnTestRig.Line("Actor1Prefab", "hero"));
+            yield return null;
+            var button = new GameObject("Continue").AddComponent<UnityEngine.UI.Button>();
+            button.transform.SetParent(_rig.Manager.transform, false);
+            button.gameObject.SetActive(isShown);
+            _rig.Get<System.Collections.Generic.List<UnityEngine.UI.Button>>("_dialogueContinueButtons").Add(button);
+            _rig.Assets.IsManual = true;
+            _rig.Continue();
+            Assert.IsTrue(_rig.Manager.IsLoadingAssets);
+            Assert.AreEqual(isShown, button.gameObject.activeSelf, "加载时不去藏");
+            _rig.Assets.CompletePending();
+            Assert.IsFalse(_rig.Manager.IsLoadingAssets);
+            Assert.AreEqual(isShown, button.gameObject.activeSelf, "加载完也不去亮");
         }
 
         [UnityTest]
