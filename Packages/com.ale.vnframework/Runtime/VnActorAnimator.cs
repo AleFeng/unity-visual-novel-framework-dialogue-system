@@ -70,6 +70,10 @@ namespace Ale.VnFramework
         private string[] _pendingInitStates;
         // 正被 FadeOut 隐藏着。动画系统不知道这一点，初始化完成、换状态时照常淡入，要靠它压住
         private bool _isHidden;
+        // 现在有哪些动画状态。动画系统不公开这份列表，自己跟着记
+        private readonly HashSet<string> _states = new HashSet<string>();
+        // 原来有状态、后来一个不剩：动画系统已经把角色淡出，恢复显示时不能淡回来。登场就没有状态的照样显示，不算
+        private bool _isEmptied;
         // 已经开始退场
         private bool _isDestroying;
 
@@ -152,6 +156,8 @@ namespace Ale.VnFramework
             // 一次性订阅：立刻退订，避免同槽位反复 Init 时委托堆积
             animator.OnInitComplete -= OnAnimatorInitComplete;
 
+            RecordStates(_pendingInitStates);
+
             // 先切状态、后淡入，⚠️ 顺序不能调换：移除旧状态时，没有状态在用的渲染器会开始淡出。
             // 淡入排在前面会被它打断，角色最后看不见（同槽位重复 Init、新状态为空时必中）；
             // 排在后面则打断它，从当时的透明度淡回 1。
@@ -160,6 +166,7 @@ namespace Ale.VnFramework
             // 这里两个循环都空转；同槽位重复 Init 时，同名循环动画不会被重头拉起、不会跳帧。
             animator.SwitchAnimStateArray(_pendingInitStates ?? Array.Empty<string>());
             _pendingInitStates = null;
+            _isEmptied = false; // 赶在切换之后：切换触发的事件里可能写空过，下面照样淡入
 
             // 淡入显示。无条件调用：目标状态为空、或状态名在动画数据表里查不到时，
             // AddAnimState 不会淡入任何东西，只有这一行能保证角色最终可见。
@@ -204,6 +211,7 @@ namespace Ale.VnFramework
         /// 淡入（恢复显示）。
         /// 有Spine动画则淡入；有粒子系统则恢复播放。
         /// 普通预制体（无以上组件）则不处理，由外部设置激活。
+        /// 状态被移除得一个不剩的，动画部分保持隐藏，等加了状态再出现；粒子照常恢复。
         /// </summary>
         /// <returns>是否由此方法处理了淡入（true=有淡入效果；false=无，外部应自行处理）</returns>
         public bool FadeIn()
@@ -216,7 +224,7 @@ namespace Ale.VnFramework
             if (actorAnimator)
             {
                 // 淡入 动画播放器（内部会调用其 gameObject.SetActive(true)）
-                actorAnimator.FadeAnimator(true);
+                if (!_isEmptied) actorAnimator.FadeAnimator(true);
                 handled = true;
             }
             if (particleSystemRoot)
@@ -473,21 +481,48 @@ namespace Ale.VnFramework
         /// </summary>
         /// <param name="actorAnims">目标状态名列表。</param>
         public void SwitchStateArray(string[] actorAnims)
-            => RunWhenReady(() => { if (actorAnimator) actorAnimator.SwitchAnimStateArray(actorAnims); KeepHidden(); });
+            => RunWhenReady(() =>
+            {
+                if (actorAnims != null) RecordStates(actorAnims);
+                if (actorAnimator) actorAnimator.SwitchAnimStateArray(actorAnims);
+                // 切换触发的事件里写空过的，动画系统照样把这一组加上、角色仍看得见。拿不准时宁可照常淡入
+                if (actorAnims != null && Array.Exists(actorAnims, x => !string.IsNullOrEmpty(x))) _isEmptied = false;
+                KeepHidden();
+            });
 
         /// <summary>
         /// 添加 一个状态：播放该状态配置的一组动画。状态已存在时不重复添加。
         /// </summary>
         /// <param name="state">状态名称。</param>
         public void AddState(string state)
-            => RunWhenReady(() => { if (actorAnimator) actorAnimator.AddAnimState(state); KeepHidden(); });
+            => RunWhenReady(() =>
+            {
+                RecordStates(new List<string>(_states) { state });
+                if (actorAnimator) actorAnimator.AddAnimState(state);
+                KeepHidden();
+            });
 
         /// <summary>
         /// 移除 一个状态：停止该状态配置的一组动画。状态不存在时不处理。
         /// </summary>
         /// <param name="state">状态名称。</param>
         public void RemoveState(string state)
-            => RunWhenReady(() => { if (actorAnimator) actorAnimator.RemoveAnimState(state); });
+            => RunWhenReady(() =>
+            {
+                RecordStates(new List<string>(_states).FindAll(x => x != state));
+                if (actorAnimator) actorAnimator.RemoveAnimState(state);
+            });
+
+        // 记下接下来有哪些状态。要赶在动画系统切换之前：切换触发的事件里可能又加了状态，不能盖掉
+        private void RecordStates(IEnumerable<string> states)
+        {
+            bool hadStates = _states.Count > 0;
+            _states.Clear();
+            if (states != null)
+                foreach (var state in states)
+                    if (!string.IsNullOrEmpty(state)) _states.Add(state);
+            _isEmptied = _states.Count == 0 && (hadStates || _isEmptied);
+        }
 
         // 隐藏着时加状态，动画系统会照常淡入：当场再淡回去，动画留着
         private void KeepHidden()

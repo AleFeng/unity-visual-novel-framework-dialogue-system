@@ -177,7 +177,13 @@ namespace Ale.VnFramework.Tests
         /// <summary>起播过的动画名，按时间顺序。</summary>
         public readonly List<string> Played = new List<string>();
 
-        protected override Component ResolveDefaultRenderer() => transform;
+        /// <summary>渲染器在子物体上：淡出后会被停用。不设就在自己身上。</summary>
+        public Transform SubRenderer;
+        /// <summary>动画被停掉时当场触发，好比动画后端自己的事件。</summary>
+        public Action OnStopped;
+
+        protected override Component ResolveDefaultRenderer() => SubRenderer ? SubRenderer : transform;
+        protected override void StopAnimOnRenderer(Component rendererParam, int trackIndex, AnimData resumeAnimData) => OnStopped?.Invoke();
         protected override IEnumerable<FAnimStateData> EnumerateStateDatas()
         {
             foreach (var state in new[] { "idle", "smile" })
